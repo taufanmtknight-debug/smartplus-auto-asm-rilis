@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.189.0
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.190.0
 // @namespace    smartplus-auto-asm-v221
-// @version      3.189.0
-// @description  v3.189.0 (uji live 🛏 CEK ADVIS PASIEN DAPAT KAMAR 28 Nov 2026): 🔎 Cari advis WA tidak lagi menganggap pesan rekan dokter jaga (kontak "IGD dr ...") sebagai advis spesialis (kecuali meneruskan "Advis dr X"), dan baris yang hanya berisi nama pasien ("- Yunaianah") tidak ikut ditulis di advis.
+// @version      3.190.0
+// @description  v3.190.0 (dokter 30 Nov 2026): RESEP PULANG 📋 Tempel daftar obat — kekuatan obat di baris dicocokkan lebih tepat: kekuatan sama di nama master > kekuatan dari tabel bawaan (NITROKAF RETARD = 2,5 mg, NITROKAF RETARD FORTE = 5 mg) > nama tanpa kekuatan > kekuatan beda (selalu ⚠ "kekuatan beda — cek"). Sediaan lepas lambat (retard/SR/XR/CR/MR) tidak pernah dibelah: bila hanya itu yang ada -> ⚠ merah dan OK diblokir. Singkatan/sinonim (CPG, ISDN, HCT, spironolactone, furosemide…) dan format "Nitrokaf 2x2.5", "Cpg 1x75", "Furosemid 1x40 mg po" terbaca; dosis & jumlah dihitung ulang saat obat master diganti. Semua confirm/alert/prompt bawaan browser diganti kotak konfirmasi di panel AUTO ASM (Ya/Batal) supaya tab tidak macet.
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -67,8 +67,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.189.0";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.189.0");
+  window.__SP_AUTO_ASM_LOADED__ = "3.190.0";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.190.0");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -2621,6 +2621,47 @@
     while ((m = re.exec(t))) { const n = Number(m[1].replace(",", ".")); if (n > 0 && !out.includes(n)) out.push(n); }
     return out;
   }
+  // v3.190.0 (dokter 30 Nov 2026): KEKUATAN BAWAAN untuk nama master yang tidak menulis mg. Tambah satu baris per obat:
+  // [nama master tanpa angka/sediaan (huruf kecil), kekuatan mg]. Dicocokkan PERSIS ("nitrokaf retard" ≠ "nitrokaf retard forte").
+  const SP_RP_STRENGTH_DEFAULT = [
+    ["nitrokaf retard", 2.5],
+    ["nitrokaf retard forte", 5]
+  ];
+  function spRpDefaultKey(name) {
+    return String(name || "").toLowerCase().replace(/\([^)]*\)|\bisi\s*\d+/g, " ").replace(/\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|gr|ml|iu)?/g, " ")
+      .replace(/\b(tab|tablet|tabs|kaplet|kaps|kapsul|caps|capsul|capsule|cap|fct|fc|strip|ogb|gen)\b/g, " ").replace(/[^a-z]+/g, " ").trim();
+  }
+  // Kekuatan obat master: dari nama, atau dari tabel bawaan. { st: [mg…], src: "nama" | "tabel" | "" }
+  function spRpStrengthOf(name) {
+    const st = spRpStrengths(name);
+    if (st.length) return { st, src: "nama" };
+    const k = spRpDefaultKey(name);
+    const e = k && SP_RP_STRENGTH_DEFAULT.find(([n]) => n === k);
+    return e ? { st: [e[1]], src: "tabel" } : { st: [], src: "" };
+  }
+  // v3.190.0: sediaan lepas lambat tidak boleh dibelah (retard/SR/XR/CR/MR/ER/XL/lepas lambat).
+  const SP_RP_NO_SPLIT = /\b(retard|sr|xr|cr|mr|er|xl|lepas\s*lambat|slow\s*release|sustained|extended|controlled|modified\s*release|continus|oros)\b/i;
+  const spRpNoSplit = (name) => SP_RP_NO_SPLIT.test(String(name || ""));
+  const spRpIsFrac = (k) => Math.abs(Number(k) - Math.round(Number(k))) > 1e-6;
+  // Dosis teks -> angka tablet ("1/2" 0,5; "1 1/2" 1,5; "2" 2); bukan angka -> null.
+  function spRpDoseCount(d) {
+    const t = String(d || "").trim(), mix = t.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/), fr = t.match(/^(\d+)\s*\/\s*(\d+)$/);
+    if (mix) return +mix[1] + mix[2] / mix[3];
+    if (fr) return fr[1] / fr[2];
+    return /^\d+(?:[.,]\d+)?$/.test(t) ? Number(t.replace(",", ".")) : null;
+  }
+  // v3.190.0: KAMUS SINGKATAN/SINONIM nama obat (huruf kecil; tambah satu baris). Ejaan -on/-one, -id/-ide/-ida, c/k, ph/f
+  // sudah disamakan spRpPhon; kamus ini untuk singkatan & ejaan yang tidak tertangkap. Dipakai untuk daftar DAN nama master.
+  const SP_RP_SINONIM = {
+    cpg: "clopidogrel",
+    isdn: "isosorbid dinitrat", ismn: "isosorbid mononitrat",
+    hct: "hidroklorotiazid", hctz: "hidroklorotiazid", hydrochlorothiazide: "hidroklorotiazid",
+    pct: "paracetamol",
+    spironolactone: "spironolakton", furosemide: "furosemid", furosemida: "furosemid",
+    amlodipine: "amlodipin", atorvastatine: "atorvastatin", bisoprolole: "bisoprolol",
+    nac: "asetilsistein", acetylcysteine: "asetilsistein"
+  };
+  const spRpExpand = (name) => String(name || "").replace(/[A-Za-z]+/g, (w) => SP_RP_SINONIM[w.toLowerCase()] || w);
   // Golongan sediaan: cair / padat / luar / tetes mata / inhaler / supp / suntik ("" = tidak tertulis).
   function spRpForm(s) {
     const t = String(s || "").toLowerCase();
@@ -2656,14 +2697,16 @@
   }
   // Kata yang dikirim ke pencarian master obat (LIKE): beberapa ejaan dari kata nama pertama.
   function spRpSearchTerms(p) {
-    const words = spRpNameWords(p.name);
+    const words = spRpNameWords(spRpExpand(p.name));
     const w = words[0] || "";
     if (!w) return [];
+    const orig = spRpNameWords(p.name)[0] || ""; // v3.190.0: singkatan asli juga dicari (master bisa bernama "ISDN 5 MG")
     const variants = [w, w.replace(/s(?=[ei])/g, "c"), w.replace(/c(?=[ei])/g, "s"), w.replace(/k/g, "c"), w.replace(/c/g, "k"),
       w.replace(/f/g, "ph"), w.replace(/i/g, "y"), w.replace(/y/g, "i"), w.replace(/ks/g, "x"), w.replace(/ch/g, "c"), w.replace(/kh?/g, "ch")];
     const terms = [];
     for (const v of variants) for (const t of [v.slice(0, 6), v.slice(0, 4)]) if (t.length >= 3 && !terms.includes(t)) terms.push(t);
     if (words[1] && words[1].length >= 4) terms.push(words[1].slice(0, 6));
+    if (orig && orig !== w && orig.length >= 3 && !terms.includes(orig.slice(0, 6))) terms.push(orig.slice(0, 6));
     return terms;
   }
   // v3.170.0 (permintaan dokter 21 Nov 2026): dosis dalam mg -> jumlah tablet per kali minum.
@@ -2678,7 +2721,8 @@
       const n = Number(ds.replace(",", "."));
       // v3.171.0 (dokter 21 Nov 2026: "otomatis dibaca mg sesuai kemungkinan satuan sediaan saja, jangan jumlah"): angka 1–4
       // juga dibaca mg, tetapi hanya bila ada sediaan dengan kekuatan PERSIS itu (Glimepiride 1x2 -> 2 mg; Dexa 3x1 tetap 1 tab).
-      if (n > 0) return { mg: n, bare: true, exactOnly: n < 5 };
+      // v3.190.0: angka desimal ("2x2.5", "1x1,25") pasti mg, bukan jumlah tablet -> boleh dibelah/dikali (dengan ⚠).
+      if (n > 0) return { mg: n, bare: true, exactOnly: n < 5 && Number.isInteger(n) };
     }
     return null;
   }
@@ -2699,7 +2743,7 @@
     const form = spRpForm(name);
     if (form && form !== "padat") return null;
     if (spIsLiquid(name)) return null;
-    const st = spRpStrengths(name);
+    const st = spRpStrengthOf(name).st;
     if (st.length !== 1) return null;
     const k = spRpTabCount(t.mg, st[0]);
     return k && (!t.exactOnly || k === 1) ? spRpCountText(k) : null;
@@ -2711,17 +2755,24 @@
   // cocok tetapi ada beberapa kekuatan/sediaan, obat tersering di riwayat resep (oral, sediaan sesuai dosis) langsung dipilih
   // dan ditandai ⚠ cek. Dosis mg dihitung menjadi jumlah tablet (dosis = jumlah tablet per kali, kolom dosis diisi angka itu).
   // Tetap tidak pernah memilih kekuatan yang membuat dosis mg berubah.
+  // v3.190.0 (dokter 30 Nov 2026): urutan pilihan bila kekuatan tertulis di baris: (1) kekuatan sama persis di nama master,
+  // (2) kekuatan dari tabel SP_RP_STRENGTH_DEFAULT sama, (3) nama master tanpa kekuatan (tidak diketahui) — ⚠ cek,
+  // (4) kekuatan beda (dibelah/dikali) — hanya bila tidak ada yang lain, selalu ⚠ "kekuatan beda — cek". Sediaan lepas lambat
+  // (retard/SR/XR/CR/MR) yang harus dibelah tidak dipilih; bila hanya itu yang ada -> status "belah" (⚠ merah, dokter memilih).
   function spRpMatch(p, cands, usage) {
-    const words = spRpNameWords(p.name);
+    const words = spRpNameWords(spRpExpand(p.name));
     if (!words.length) return { status: "none", pick: "", options: [], note: "nama obat tidak terbaca" };
     const seen = new Set();
     const named = (cands || []).filter((c) => {
       const k = spDrugKey(c.name);
       if (!c.name || seen.has(k)) return false;
       seen.add(k);
-      const cw = spRpNameWords(c.name);
+      const cw = spRpNameWords(spRpExpand(c.name));
       return words.every((w) => cw.some((x) => spRpWordMatch(w, x)));
-    }).map((c) => ({ ...c, st: spRpStrengths(c.name), form: spRpForm(c.name), oral: /oral/i.test(c.jenis || "") }));
+    }).map((c) => {
+      const so = spRpStrengthOf(c.name);
+      return { ...c, st: so.st, stSrc: so.src, form: spRpForm(c.name), oral: /oral/i.test(c.jenis || ""), noSplit: spRpNoSplit(c.name) };
+    });
     if (!named.length) return { status: "none", pick: "", options: [], note: "tidak ditemukan di master obat — cari manual" };
     const nameSt = p.strengthFromDose ? [] : (p.strength || []);
     // Bentuk yang diharapkan dari dosis: ml/C/sdt -> cair; angka tablet -> padat.
@@ -2736,40 +2787,63 @@
     const sig = (c) => `${spRpNameWords(c.name).join(" ")}|${c.st.join("/")}`;
     const oneProduct = (list) => list.every((c) => sig(c) === sig(list[0])) && new Set(list.map((c) => c.form).filter(Boolean)).size <= 1;
     const optionsOf = (good) => [...good, ...named.filter((c) => !good.includes(c)).sort(sortFn)].map((c) => c.name);
+    const solidOf = (c) => c.st.length === 1 && (!c.form || c.form === "padat") && !spIsLiquid(c.name);
+    const mgTxtOf = (n) => String(n).replace(".", ",");
 
-    // 1) Dosis dalam mg ("1x10", "1x10 mg", "2,5 mg 1x1" tanpa sediaan 2,5) -> sediaan padat yang kekuatannya pas.
+    // Sediaan padat yang kekuatannya pas untuk dosis mg (dibelah/dikali); lepas lambat yang harus dibelah ditolak.
+    const byTarget = (target) => {
+      const all = named.filter(solidOf).map((c) => ({ c, k: spRpTabCount(target.mg, c.st[0]) }))
+        .filter((x) => x.k && (!target.exactOnly || x.k === 1));
+      const split = all.filter((x) => x.c.noSplit && spRpIsFrac(x.k));
+      const solid = all.filter((x) => !split.includes(x));
+      if (!solid.length) {
+        if (!split.length) return null;
+        const x = split[0];
+        return { status: "belah", pick: "", options: optionsOf(split.map((y) => y.c)), targetMg: target,
+          note: `⚠ sediaan lepas lambat tidak boleh dibelah (${mgTxtOf(target.mg)} mg = ${spRpCountText(x.k)} tab ${x.c.name}) — pilih sediaan lain atau ubah dosis` };
+      }
+      // Paling sedikit pecahan: 1 tab > 2 > 3 > 4 > 1½ > ½; lalu kekuatan dari nama > dari tabel; lalu tersering.
+      const rank = (k) => [1, 2, 3, 4, 1.5, 0.5].indexOf(k);
+      solid.sort((a, b) => rank(a.k) - rank(b.k) || (a.c.stSrc === "tabel") - (b.c.stSrc === "tabel") || sortFn(a.c, b.c));
+      const best = solid[0];
+      const good = solid.filter((x) => x.k === best.k).map((x) => x.c);
+      const dosis = spRpCountText(best.k);
+      const mgTxt = mgTxtOf(target.mg);
+      const how = `${target.bare ? `"${p.dosis}" dibaca ${mgTxt} mg` : `${mgTxt} mg`} = ${dosis} tab ${best.c.st[0]} mg${best.c.stSrc === "tabel" ? " (kekuatan dari tabel)" : ""}`;
+      const others = new Set(solid.map((x) => `${x.c.st[0]}`)).size > 1 || new Set(named.map((c) => c.st.join("/"))).size > 1;
+      const beda = best.k !== 1 ? "⚠ kekuatan beda — cek: " : "";
+      const sure = !target.bare && !target.fromName && best.k === 1 && best.c.stSrc === "nama" && oneProduct(good);
+      return { status: sure ? "ok" : "cek", pick: best.c.name, options: optionsOf(good), dosis, targetMg: target,
+        note: `${beda}${how}${others ? " · ada kekuatan lain" : ""}${beda ? "" : " — cek"}`, info: how };
+    };
+
+    // 1) Dosis dalam mg ("1x10", "1x10 mg", "2x2.5") -> sediaan padat yang kekuatannya pas.
     let target = spRpTargetMg(p);
     if (target && nameSt.length === 1) {
       // Kekuatan sudah di nama: "1x10" hanya dibaca mg bila pas dengan kekuatan itu (Amlodipine 10 mg 1x10).
       if (!target.bare || !spRpTabCount(target.mg, nameSt[0]) || (target.exactOnly && target.mg !== nameSt[0])) target = null;
     }
-    if (!target && nameSt.length === 1 && !p.doseUnit && /^[\d\s\/]+$/.test(String(p.dosis || "")) &&
-        !named.some((c) => formOk(c) && strOk(c))) {
-      const d = String(p.dosis).trim(), mix = d.match(/^(\d+)\s+(\d+)\/(\d+)$/), fr = d.match(/^(\d+)\/(\d+)$/);
-      const cnt = mix ? +mix[1] + mix[2] / mix[3] : fr ? fr[1] / fr[2] : Number(d) || 1;
-      target = { mg: nameSt[0] * cnt, bare: false, fromName: true };
-    }
-    if (target) {
-      const solid = named.filter((c) => c.st.length === 1 && (!c.form || c.form === "padat") && !spIsLiquid(c.name))
-        .map((c) => ({ c, k: spRpTabCount(target.mg, c.st[0]) })).filter((x) => x.k && (!target.exactOnly || x.k === 1));
-      if (solid.length) {
-        // Paling sedikit pecahan: 1 tab > 2 > 3 > 4 > 1½ > ½; lalu tersering.
-        const rank = (k) => [1, 2, 3, 4, 1.5, 0.5].indexOf(k);
-        solid.sort((a, b) => rank(a.k) - rank(b.k) || sortFn(a.c, b.c));
-        const best = solid[0];
-        const good = solid.filter((x) => x.k === best.k).map((x) => x.c);
-        const dosis = spRpCountText(best.k);
-        const mgTxt = String(target.mg).replace(".", ",");
-        const how = `${target.bare ? `"${p.dosis}" dibaca ${mgTxt} mg` : `${mgTxt} mg`} = ${dosis} tab ${best.c.st[0]} mg`;
-        const others = new Set(solid.map((x) => `${x.c.st[0]}`)).size > 1 || new Set(named.map((c) => c.st.join("/"))).size > 1;
-        const sure = !target.bare && !target.fromName && best.k === 1 && oneProduct(good);
-        return { status: sure ? "ok" : "cek", pick: best.c.name, options: optionsOf(good), dosis, targetMg: target,
-          note: `${how}${others ? " · ada kekuatan lain" : ""} — cek`, info: how };
+    if (target) { const r = byTarget(target); if (r) return r; }
+
+    // Kekuatan di nama baris + dosis jumlah tablet ("Nitrokaf 2.5 mg 2x1") -> mg per kali (dipakai juga saat dokter mengganti obat).
+    const cnt = !p.doseUnit ? spRpDoseCount(p.dosis) : null;
+    const lineMg = !target && nameSt.length === 1 && cnt > 0 ? { mg: nameSt[0] * cnt, bare: false, fromName: true } : null;
+    let good = named.filter((c) => formOk(c) && strOk(c));
+    // Kekuatan sama: dari nama dulu, baru dari tabel; lalu tersering.
+    good.sort((a, b) => (a.stSrc === "tabel") - (b.stSrc === "tabel") || sortFn(a, b));
+    let note = "";
+    if (!good.length && lineMg) {
+      // 3) Nama master tanpa kekuatan (tidak diketahui) lebih dulu daripada kekuatan beda.
+      const unk = named.filter((c) => formOk(c) && !c.st.length && (!c.form || c.form === "padat") && !spIsLiquid(c.name)).sort(sortFn);
+      if (unk.length) {
+        good = unk;
+        note = `⚠ kekuatan ${p.strength.join("/")} tidak tertulis di master — cek`;
+      } else {
+        // 4) Kekuatan beda (dibelah/dikali), selalu ⚠.
+        const r = byTarget(lineMg);
+        if (r) return r;
       }
     }
-
-    let good = named.filter((c) => formOk(c) && strOk(c)).sort(sortFn);
-    let note = "";
     // Master tanpa kekuatan di nama (mis. "EPERISONE TAB*", "ASPILET CHEWABLE") dan tidak ada varian berkekuatan lain -> dipilih,
     // ditandai cek. v3.89.0: juga bila kekuatan hanya tertulis di dosis ("Aspilet 1x80mg").
     if (!good.length && p.strength.length && named.every((c) => !c.st.length)) {
@@ -2782,13 +2856,15 @@
       const have = [...new Set(named.map((c) => c.st.join("/")).filter(Boolean))].join(", ");
       return { status: "beda", pick: "", options, note: `${p.strength.length ? `kekuatan ${p.strength.join("/")} ` : ""}${p.form ? `sediaan ${p.form} ` : ""}tidak ada${have ? ` (tersedia: ${have})` : ""} — pilih sendiri` };
     }
+    const extra = lineMg ? { targetMg: lineMg } : {};
+    const fromTable = good[0].stSrc === "tabel" && p.strength.length ? ` (${p.strength.join("/")} mg dari tabel kekuatan)` : "";
     if (oneProduct(good)) {
-      return { status: note ? "cek" : "ok", pick: good[0].name, options,
-        note: note || (good.length > 1 ? `cocok · ${good.length} varian kemasan, cek pilihan` : "cocok") };
+      return { status: note ? "cek" : "ok", pick: good[0].name, options, ...extra,
+        note: note || (good.length > 1 ? `cocok${fromTable} · ${good.length} varian kemasan, cek pilihan` : `cocok${fromTable}`) };
     }
     // v3.170.0: beberapa kekuatan/sediaan/merek -> langsung pilih yang tersering (dokter memperbaiki bila salah).
-    return { status: "cek", pick: good[0].name, options,
-      note: `dipilih otomatis (tersering${wantForm ? `, sediaan ${wantForm}` : ""}) dari ${good.length} pilihan — cek` };
+    return { status: "cek", pick: good[0].name, options, ...extra,
+      note: `${note ? `${note} · ` : ""}dipilih otomatis (tersering${wantForm ? `, sediaan ${wantForm}` : ""}) dari ${good.length} pilihan — cek` };
   }
 
   // Kata kunci keluhan di Assesment GADAR (keluhan utama, RPS, diagnosis, masalah). Kata yang dinegasikan
@@ -4692,7 +4768,7 @@
     } else if (!isAdult) {
       bb = parseGadarWeight({ berat: form.querySelector('[name="berat"]')?.value || g.data.berat });
       if (!bb) {
-        const raw = window.prompt("AUTO SOAP • Pasien anak\nKolom Berat di GADAR kosong.\nMasukkan BB pasien (kg):", "");
+        const raw = await spAskText("AUTO SOAP • Pasien anak\nKolom Berat di GADAR kosong.\nMasukkan BB pasien (kg):", "");
         if (raw === null) return;
         bb = parseGadarWeight({ berat: raw });
         if (!bb) { toast("AUTO SOAP: BB tidak valid."); return; }
@@ -8627,7 +8703,7 @@
           ? "Smartplus terbaca BELUM LOGIN dari WhatsApp. Bila dr. Taufan sudah login, buka/muat ulang satu tab Smartplus — Advis WA aktif sendiri dalam beberapa detik."
           : info && info.name ? `Yang login di Smartplus: ${info.name}. Advis WA hanya untuk dr. Muhamad Taufan Kurniawan.`
           : "Login Smartplus belum bisa dicek dari WhatsApp. Buka/muat ulang satu tab Smartplus (login dr. Taufan) — Advis WA aktif sendiri.";
-        alert(msg);
+        spNotice(msg);
       });
     }
     function rtPaint(b) {
@@ -8647,7 +8723,7 @@
       b.style.background = on ? "#2e7d32" : "#757575";
     }
     function rtToggle() {
-      if (!hasGM || typeof GM_openInTab !== "function") { alert("Advis WA realtime butuh AUTO ASM terbaru di Violentmonkey (izin membuka tab)."); return; }
+      if (!hasGM || typeof GM_openInTab !== "function") { spNotice("Advis WA realtime butuh AUTO ASM terbaru di Violentmonkey (izin membuka tab)."); return; }
       const on = rtState();
       try { GM_setValue(RT_ON, on ? null : { since: Date.now() }); } catch (_) {}
       rtPaint();
@@ -9067,7 +9143,7 @@
       const noreg = getCurrentNoregAny();
       const added = spAdvisAddedText(old, nv);
       if (!noreg || !added) { s.textContent = "⚠ Pasien / advis tidak terbaca — tulis CPPT manual."; return; }
-      if (!window.confirm(`Tulis CPPT advis untuk ${nama || "pasien ini"}?\n\n${(spAdvisCpptValues(added) || { values: { p_instruksi: added } }).values.p_instruksi}`)) return;
+      if (!(await spAsk(`Tulis CPPT advis untuk ${nama || "pasien ini"}?\n\n${(spAdvisCpptValues(added) || { values: { p_instruksi: added } }).values.p_instruksi}`))) return;
       c.disabled = true;
       s.textContent = "⏳ Menulis advis di CPPT...";
       try {
@@ -14226,7 +14302,7 @@
 
     const usiaTh = typeof getPatientAgeYears === "function" ? getPatientAgeYears() : null;
     const peringatan = spTindakanPeringatan(action, usiaTh);
-    if (peringatan && !window.confirm(peringatan)) {
+    if (peringatan && !(await spAsk(peringatan, { ok: "Ya, lanjutkan" }))) {
       toast(`TINDAKAN ${action.name} dibatalkan (dosis dewasa, pasien anak/lansia).`);
       return { saveFailed: true };
     }
@@ -14255,7 +14331,7 @@
       if (action.perluBB) {
         bb = Number(options.bb) > 0 ? Number(options.bb) : await getLatestGadarWeight();
         if (!bb) {
-          const v = Number(String(window.prompt(`TINDAKAN ${action.name}: BB pasien belum terisi di GADAR. Isi BB (kg):`) || "").replace(",", "."));
+          const v = Number(String(await spAskText(`TINDAKAN ${action.name}: BB pasien belum terisi di GADAR. Isi BB (kg):`) || "").replace(",", "."));
           bb = Number.isFinite(v) && v > 0 && v < 300 ? v : null;
         }
         if (!bb) { toast(`TINDAKAN ${action.name} dibatalkan: BB pasien belum ada.`); return { saveFailed: true }; }
@@ -15402,6 +15478,83 @@
   }
 
   // =========================
+  // v3.190.0 (permintaan dokter 30 Nov 2026): KONFIRMASI DI DALAM HALAMAN, pengganti confirm()/alert()/prompt() bawaan browser.
+  // Dialog bawaan memblokir tab (Chrome "tidak merespons", otomasi Claude in Chrome berhenti). Kotak ini tidak memblokir:
+  // spAsk(pesan) -> Promise<true|false> (Ya/Batal), spNotice(pesan) -> Promise (OK), spAskText(pesan, awal) -> Promise<teks|null>.
+  // Enter = Ya/OK, Esc = Batal. Satu kotak sekaligus (yang lama dianggap Batal).
+  // =========================
+  function spDialog(msg, opt = {}) {
+    const old = document.getElementById("sp-auto-asm-dialog");
+    if (old && old.spClose) old.spClose(null);
+    return new Promise((resolve) => {
+      const wrap = document.createElement("div");
+      wrap.id = "sp-auto-asm-dialog";
+      wrap.setAttribute("role", "dialog");
+      wrap.setAttribute("aria-modal", "true");
+      wrap.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;";
+      const box = document.createElement("div");
+      box.style.cssText = "background:#fff;color:#222;border:2px solid #e91e63;border-radius:12px;padding:14px;width:min(94vw,520px);max-height:86vh;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:14px/1.45 Arial,sans-serif;box-sizing:border-box;";
+      const title = document.createElement("div");
+      title.textContent = opt.title || "AUTO ASM";
+      title.style.cssText = "font-weight:700;color:#e91e63;";
+      const text = document.createElement("div");
+      text.className = "sp-dlg-msg";
+      text.textContent = String(msg || "");
+      text.style.cssText = "white-space:pre-wrap;overflow:auto;max-height:60vh;";
+      box.append(title, text);
+      let input = null;
+      if (opt.input != null) {
+        input = document.createElement("input");
+        input.type = "text";
+        input.className = "sp-dlg-input";
+        input.value = String(opt.input);
+        input.style.cssText = "font:15px Arial,sans-serif;padding:8px;border:1px solid #999;border-radius:6px;";
+        box.appendChild(input);
+      }
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;";
+      const mk = (label, cls, bg) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = cls;
+        b.textContent = label;
+        b.style.cssText = `padding:9px 16px;border:0;border-radius:8px;font:600 14px Arial,sans-serif;cursor:pointer;background:${bg};color:${bg === "#eee" ? "#222" : "#fff"};`;
+        return b;
+      };
+      const cancel = opt.cancel === null ? null : mk(opt.cancel || "Batal", "sp-dlg-cancel", "#eee");
+      const ok = mk(opt.ok || "Ya", "sp-dlg-ok", opt.danger ? "#c62828" : "#e91e63");
+      if (cancel) bar.appendChild(cancel);
+      bar.appendChild(ok);
+      box.appendChild(bar);
+      wrap.appendChild(box);
+      let done = false;
+      const close = (val) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener("keydown", onKey, true);
+        wrap.remove();
+        resolve(val);
+      };
+      const no = () => close(input ? null : opt.cancel === null);
+      const yes = () => close(input ? input.value : true);
+      const onKey = (e) => {
+        if (!wrap.isConnected) return;
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); no(); }
+        else if (e.key === "Enter" && (!input || e.target === input)) { e.preventDefault(); e.stopPropagation(); yes(); }
+      };
+      wrap.spClose = (v) => close(input ? v : !!v);
+      ok.addEventListener("click", yes);
+      if (cancel) cancel.addEventListener("click", no);
+      document.addEventListener("keydown", onKey, true);
+      document.documentElement.appendChild(wrap);
+      setTimeout(() => { try { (input || ok).focus(); if (input) input.select(); } catch (_) {} }, 0);
+    });
+  }
+  function spAsk(msg, opt) { return spDialog(msg, opt || {}); }
+  function spNotice(msg, opt) { return spDialog(msg, { ok: "OK", cancel: null, ...(opt || {}) }); }
+  function spAskText(msg, initial, opt) { return spDialog(msg, { ok: "OK", input: initial == null ? "" : initial, ...(opt || {}) }); }
+
+  // =========================
   // v3.22.0: kotak AUTO ASM bisa DIGESER (mouse & sentuh) dan DIKECILKAN (▁), supaya layar pasien di
   // belakangnya tetap bisa dilihat/dipakai. Posisi & status kecil diingat selama halaman terbuka
   // (dipakai lagi saat kotak dibuat ulang, mis. panel AUTO SCREENSHOT yang dirender ulang tiap langkah).
@@ -16133,7 +16286,7 @@
       }
       // v3.124.0: pengingat terakhir bila ada obat yang tidak sesuai keluhan (dokter tetap bisa lanjut).
       const bads = drugs.map((o) => [o, spDrugMismatch(ctx.branch, o.key, spPkg.hits, spPkg.kelText)]).filter((x) => x[1]);
-      if (bads.length && !window.confirm(`⚠ Obat berikut TIDAK SESUAI keluhan pasien:\n\n${bads.map(([o, b]) => `• ${o.label}: ${b.msg}`).join('\n')}\n\nTetap masukkan?`)) return;
+      if (bads.length && !(await spAsk(`⚠ Obat berikut TIDAK SESUAI keluhan pasien:\n\n${bads.map(([o, b]) => `• ${o.label}: ${b.msg}`).join('\n')}\n\nTetap masukkan?`))) return;
 
       const regularItems = [];
       const racikanJobs = [];
@@ -16145,7 +16298,7 @@
         racikanJobs.push(...res.racikan);
       });
       extra.forEach((r) => regularItems.push({ obat: r.obat, jumlah: String(r.jumlah).trim(), dosis: String(r.dosis).trim(), frekuensi: String(r.frekuensi).trim(), waktu: String(r.waktu || '').trim(), keterangan: String(r.keterangan || '').trim() }));
-      if (problems.length && !window.confirm(`Obat berikut tidak bisa dimasukkan:\n\n${problems.map((p) => '• ' + p).join('\n')}\n\nLanjutkan tanpa obat tersebut?`)) return;
+      if (problems.length && !(await spAsk(`Obat berikut tidak bisa dimasukkan:\n\n${problems.map((p) => '• ' + p).join('\n')}\n\nLanjutkan tanpa obat tersebut?`))) return;
 
       const branchName = ctx.branch === 'adult' ? 'Dewasa' : 'Anak';
       const seenSet = getExistingRecipeDrugSet();
@@ -17049,7 +17202,7 @@
     async function buildMultiCpptDrafts() {
       const isVisit = spMv.mode !== 'pulang';
       const pats = [...spMv.selected.values()];
-      if (spMvSaveBusy) { alert('Multiple visit/pulang/CPPT sebelumnya masih menyimpan. Tunggu selesai dulu supaya CPPT tidak dobel.'); return; }
+      if (spMvSaveBusy) { await spNotice('Multiple visit/pulang/CPPT sebelumnya masih menyimpan. Tunggu selesai dulu supaya CPPT tidak dobel.'); return; }
       menu.classList.remove('sp-kombi'); menu.classList.add('sp-package-modal'); // v3.73.0: dari ASISTEN SUARA (openMenu("mv-voice")) dulu tetap kotak kecil di samping
       menu.innerHTML = `
         <div class="sp-title">${spMvLabel(spMv.mode).title} — preview</div>
@@ -17064,9 +17217,9 @@
             <button type="button" id="sp-mv-save" class="sp-pkg-acc" disabled>💾 ${spMvLabel(spMv.mode).save}</button>
           </div>
         </div>`;
-      menu.querySelector('#sp-mv-back').addEventListener('click', () => {
+      menu.querySelector('#sp-mv-back').addEventListener('click', async () => {
         if (spMv.saving) return; // v3.73.0: sedang menyimpan
-        if (spMv.voice && !window.confirm('Kembali ke pilih pasien? Hasil suara visit tidak dipakai (transkrip tetap ada di panel 🎙️).')) return;
+        if (spMv.voice && !(await spAsk('Kembali ke pilih pasien? Hasil suara visit tidak dipakai (transkrip tetap ada di panel 🎙️).'))) return;
         spMv.voice = null;
         renderMultiCpptMenu(spMv.mode);
       });
@@ -17135,7 +17288,7 @@
 
     async function spMvAddPatient(p, text) {
       if (spMv.saving || !spMv.voice) return;
-      if (spMv.drafts.some((d) => d.p.noreg === p.noreg)) { alert(`${p.name} sudah ada di kartu.`); return; }
+      if (spMv.drafts.some((d) => d.p.noreg === p.noreg)) { await spNotice(`${p.name} sudah ada di kartu.`); return; }
       const v = spMv.voice;
       const n = Math.max(0, ...v.segments.map((sg) => Number(String(sg.id).replace(/\D/g, '')) || 0)) + 1;
       const sg = { id: 'PASIEN_' + n, noreg: p.noreg, heard: '', added: true, score: 1, sure: true, manual: true, cands: [{ noreg: p.noreg, rank: 1, score: 1 }], text: String(text || '').trim() };
@@ -17158,7 +17311,7 @@
     // v3.75.0: transkrip kartu diedit dokter -> isian kartu itu disusun ulang oleh Claude.
     async function spMvRedoVoice(dr) {
       if (spMv.saving || !dr.values || !dr.base || !spMv.voice) return;
-      if (!window.confirm('Susun ulang isian kartu ini dari transkrip? Editan Anda pada kolom kartu ini akan diganti.')) return;
+      if (!(await spAsk('Susun ulang isian kartu ini dari transkrip? Editan Anda pada kolom kartu ini akan diganti.'))) return;
       const g0 = dr.gen || 0;
       const tok = dr.redoTok = (dr.redoTok || 0) + 1;
       if (spMv.voice.ai) delete spMv.voice.ai[dr.voice.id];
@@ -17353,7 +17506,7 @@
       const p = spMv.patients.find((x) => x.noreg === noreg);
       if (!p || p.noreg === dr.p.noreg) return;
       const dup = spMv.drafts.find((d) => d !== dr && d.p.noreg === p.noreg);
-      if (dup) { alert(`${p.name} sudah ada di kartu lain. Ganti dulu pasien di kartu itu, atau hilangkan centangnya.`); renderMultiCpptCards(); return; }
+      if (dup) { await spNotice(`${p.name} sudah ada di kartu lain. Ganti dulu pasien di kartu itu, atau hilangkan centangnya.`); renderMultiCpptCards(); return; }
       spMv.selected.delete(dr.p.noreg);
       spMv.selected.set(p.noreg, p);
       // v3.73.0: semua hasil pasien sebelumnya dibuang (isian Claude, peringatan, konteks) supaya tidak terbawa ke pasien baru.
@@ -17477,8 +17630,8 @@
       const todo = spMv.drafts.filter((d) => d.include && d.values && d.status !== 'ok');
       if (!todo.length || spMv.saving) return;
       const empty = todo.filter((d) => !String(d.values.keluhan_utama || '').trim());
-      if (empty.length) { alert(`Keluhan masih kosong pada: ${empty.map((d) => d.p.name).join(', ')}`); return; }
-      if (!window.confirm(`Simpan CPPT ${spMvLabel(spMv.mode).kind} untuk ${todo.length} pasien?\n\n${todo.map((d) => '• ' + d.p.name).join('\n')}`)) return;
+      if (empty.length) { await spNotice(`Keluhan masih kosong pada: ${empty.map((d) => d.p.name).join(', ')}`); return; }
+      if (!(await spAsk(`Simpan CPPT ${spMvLabel(spMv.mode).kind} untuk ${todo.length} pasien?\n\n${todo.map((d) => '• ' + d.p.name).join('\n')}`))) return;
       // v3.71.0 (C): koreksi dokter pada isian dari ucapan dipelajari (browser ini saja, tanpa identitas).
       try {
         const labels = { keluhan_utama: 'Keluhan', objective: 'Objective', td: 'TD', nadi: 'Nadi', suhu: 'Suhu', nafas: 'RR', gcs: 'GCS', kesadaran: 'Kesadaran', keadaan_umum: 'Keadaan umum', p_instruksi: 'Instruksi' };
@@ -17983,8 +18136,11 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
         </div>`;
       const ta = menu.querySelector("#sp-rpp-text");
       const box = menu.querySelector("#sp-rpp-rows");
+      // v3.190.0: sediaan lepas lambat (retard/SR/…) dengan dosis pecahan = merah & OK diblokir sampai obat/dosis diganti.
+      const noSplitBad = (r) => !!r.obat && spRpNoSplit(r.obat) && /\//.test(String(r.dosis || ""));
       const badge = (r) => !r.match ? ["⏳ mencari di master…", "st-wait"]
         : r.match.status === "error" ? ["⚠ pencarian gagal", "st-bad"]
+        : noSplitBad(r) || (!r.obat && r.match.status === "belah") ? ["⚠ lepas lambat tidak boleh dibelah", "st-bad"]
         : r.obat && r.picked ? ["✓ dipilih dokter", "st-ok"]
         : r.match.status === "ok" ? ["✓ cocok", "st-ok"]
         : r.match.status === "cek" ? [r.obat ? "⚠ dipilih otomatis — cek" : "⚠ cek", "st-warn"]
@@ -17994,7 +18150,8 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       const rowHtml = (r, i) => {
         const [bt, bc] = badge(r);
         const opts = [...new Set([...(r.obat ? [r.obat] : []), ...((r.match && r.match.options) || []), ...(r.extra || [])])];
-        const notes = [...(r.match && r.match.note && r.match.status !== "ok" && !r.picked ? [r.match.note] : []), ...r.warn,
+        const notes = [...(noSplitBad(r) ? [`⚠ ${r.obat}: sediaan lepas lambat tidak boleh dibelah — pilih sediaan lain atau ubah dosis`] : []),
+          ...(r.match && r.match.note && r.match.status !== "ok" && !r.picked ? [r.match.note] : []), ...r.warn,
           ...(r.doseInfo && (r.picked || (r.match && r.match.status === "ok")) ? [`dosis ${r.doseInfo}`] : []),
           ...(!r.waktuGiven && r.waktu ? ["waktu = pola tersering (tidak ditulis)"] : []),
           ...(r.obat && !r.qtyGiven && /\b(mg|mcg|g|gr)\b/i.test(r.dosis) && !spIsLiquid(r.obat) ? ["jumlah dihitung 1 tablet per dosis — cek"] : [])];
@@ -18014,7 +18171,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       };
       const problems = () => {
         const inc = st.rows.filter((r) => r.include);
-        return { inc, bad: inc.filter((r) => !r.obat || !String(r.dosis).trim() || !String(r.frekuensi).trim() || !String(r.jumlah).trim()) };
+        return { inc, bad: inc.filter((r) => !r.obat || !String(r.dosis).trim() || !String(r.frekuensi).trim() || !String(r.jumlah).trim() || noSplitBad(r)) };
       };
       const renderSum = () => {
         const { inc, bad } = problems();
@@ -18087,6 +18244,11 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
           if (f === "waktu") r.waktuGiven = true;
           if (f === "dosis") { r.doseEdited = true; r.doseInfo = ""; }
           if ((f === "dosis" || f === "frekuensi") && !r.qtyGiven && r.obat) { r.jumlah = spRppQty(r); const q = rowEl.querySelector('[data-f="jumlah"]'); if (q) q.value = r.jumlah; }
+          if (f === "dosis" && spRpNoSplit(r.obat)) { // badge merah/hijau ikut berubah tanpa membuang fokus kolom
+            const [bt, bc] = badge(r), b = rowEl.querySelector(".sp-rpp-badge");
+            if (b) b.textContent = bt;
+            if (r.include) { rowEl.classList.remove("st-ok", "st-warn", "st-bad", "st-wait"); rowEl.classList.add(bc); }
+          }
           renderSum();
           return;
         }
@@ -18165,11 +18327,11 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       const items = spRp.items.filter((r) => String(r.obat || "").trim());
       const empty = items.filter((r) => !String(r.jumlah || "").trim() || !String(r.frekuensi || "").trim() || !String(r.dosis || "").trim());
       if (!items.length) return;
-      if (empty.length) { alert(`Dosis/frekuensi/jumlah masih kosong: ${empty.map((r) => r.obat).join(", ")}`); return; }
+      if (empty.length) { await spNotice(`Dosis/frekuensi/jumlah masih kosong: ${empty.map((r) => r.obat).join(", ")}`); return; }
       const ctx = spRanapContext();
       const pt = spRp.patient;
       if (!pt) { toast("RESEP PULANG: pilih pasien dulu."); return; }
-      if (doSave && !spRp.confirmed && !window.confirm(`Simpan resep pulang ${pt.name || pt.noreg} (${spRp.when === "1" ? "hari ini" : "besok"}) ${items.length} obat?\n\n${items.map((r) => `• ${r.obat} — ${r.dosis} ${r.frekuensi}, jml ${r.jumlah}`).join("\n")}`)) return;
+      if (doSave && !spRp.confirmed && !(await spAsk(`Simpan resep pulang ${pt.name || pt.noreg} (${spRp.when === "1" ? "hari ini" : "besok"}) ${items.length} obat?\n\n${items.map((r) => `• ${r.obat} — ${r.dosis} ${r.frekuensi}, jml ${r.jumlah}`).join("\n")}`, { ok: "💾 Ya, simpan" }))) return;
       // v3.49.0: pasien dipilih dari daftar -> titipkan resep (sessionStorage tab ini) lalu buka halaman pasien; script
       // melanjutkan input otomatis setelah halaman terbuka (spResumePendingResepPulang).
       if (ctx.noreg !== pt.noreg) {
@@ -18542,7 +18704,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.189.0</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.190.0</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
@@ -18723,7 +18885,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
 
       // v3.8.0: BB dari Assesment GADAR terakhir diisikan lebih dulu; dokter tetap konfirmasi/ubah.
       const gadarWeight = await getLatestGadarWeight();
-      const rawWeight = window.prompt(
+      const rawWeight = await spAskText(
         `MASTER TEMPLATE RESEP • ${COMPLAINT_RECIPE_MAP[complaintKey]?.label || complaintKey}\n\n` +
         (gadarWeight ? `BB dari Assesment GADAR terakhir: ${gadarWeight} kg. Tekan OK jika sesuai.\n` : "BB tidak ditemukan di Assesment GADAR.\n") +
         `Masukkan BB pasien (kg):`,
@@ -18961,7 +19123,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     if (view === "mv-voice" && spMvVoicePayload) {
       const v = spMvVoicePayload;
       spMvVoicePayload = null;
-      if (spMvSaveBusy) { renderMain(); alert("Multiple visit sebelumnya masih menyimpan. Tunggu selesai, lalu tekan 📋 Buka preview MULTIPLE VISIT di panel 🎙️."); } else {
+      if (spMvSaveBusy) { renderMain(); spNotice("Multiple visit sebelumnya masih menyimpan. Tunggu selesai, lalu tekan 📋 Buka preview MULTIPLE VISIT di panel 🎙️."); } else {
       const byNoreg = new Map(v.patients.map((p) => [p.noreg, p]));
       spMv = { mode: 'visit', base: v.base, patients: v.patients, drafts: [], voice: v,
         selected: new Map(v.segments.map((sg) => [sg.noreg, byNoreg.get(sg.noreg)]).filter((x) => x[1])) };
@@ -21226,10 +21388,10 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     }
   }
 
-  function spAsistenVisitOpenPreview() {
+  async function spAsistenVisitOpenPreview() {
     if (!spAs.visit) return;
     // v3.73.0: preview yang sedang terbuka (mungkin sudah diedit) tidak diganti diam-diam.
-    if (document.querySelector(`#${MENU_ID} #sp-mv-cards`) && !window.confirm("Preview MULTIPLE VISIT yang sedang terbuka (beserta editannya) akan diganti dengan hasil baru. Lanjutkan?")) return;
+    if (document.querySelector(`#${MENU_ID} #sp-mv-cards`) && !(await spAsk("Preview MULTIPLE VISIT yang sedang terbuka (beserta editannya) akan diganti dengan hasil baru. Lanjutkan?"))) return;
     spMvVoicePayload = spAs.visit;
     const panel = document.getElementById(SP_AS_PANEL_ID);
     if (panel) panel.style.display = "none"; // dibuka lagi dengan 🎙️ / Alt+Q (transkrip tetap ada)
@@ -21439,7 +21601,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     const est = {};
     if (!tpl) panel.querySelectorAll("input[data-as-est]").forEach((c) => { const k = c.getAttribute("data-as-est"); if (c.checked && !fields[k] && p.perkiraan[k]) est[k] = p.perkiraan[k]; });
     if (!chosen.length && !orders.length && !tpl && !Object.keys(est).length) { spAsistenSetStatus("Tidak ada kolom / order / template yang dipilih.", "#b71c1c"); return; }
-    if (tpl && !orders.length && spAsistenFormRoot() && !window.confirm("ASISTEN: template ASGADAR membuka form GADAR BARU (+ TAMBAH); form yang sedang terbuka tertutup dan isian yang BELUM disimpan hilang.\n\nLanjutkan?")) return;
+    if (tpl && !orders.length && spAsistenFormRoot() && !(await spAsk("ASISTEN: template ASGADAR membuka form GADAR BARU (+ TAMBAH); form yang sedang terbuka tertutup dan isian yang BELUM disimpan hilang.\n\nLanjutkan?"))) return;
     if (!orders.length) {
       // v3.66.0 (audit): lewat spExclusive — Terapkan yang tertekan dua kali (HP) tidak lagi membuka/mengisi form dua kali.
       const r = await spExclusive("ASISTEN SUARA", () => spAsistenOpenAndFill(fields, tpl, fisikMode, est));
@@ -21452,7 +21614,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     // order dijalankan DULU, lalu form GADAR baru (+ TAMBAH) diisi. Langkah dititipkan di sessionStorage tab ini.
     const noreg = getCurrentIgdNoreg();
     if (!noreg || spIsDraftGadarPage()) { spAsistenSetStatus("Order hanya bisa di halaman pasien IGD yang sudah terdaftar.", "#b71c1c"); return; }
-    if (spAsistenFormRoot() && !window.confirm("ASISTEN: order penunjang perlu pindah tab, form GADAR yang sedang terbuka akan tertutup (isian yang BELUM disimpan hilang).\nIsian asisten akan dimasukkan ke form GADAR baru setelah order.\n\nLanjutkan?")) return;
+    if (spAsistenFormRoot() && !(await spAsk("ASISTEN: order penunjang perlu pindah tab, form GADAR yang sedang terbuka akan tertutup (isian yang BELUM disimpan hilang).\nIsian asisten akan dimasukkan ke form GADAR baru setelah order.\n\nLanjutkan?"))) return;
     // v3.66.0 (audit): diagnosis order = diagnosis yang diucapkan -> diagnosis template terpilih -> perkiraan Claude -> keluhan.
     const dx = (p.fields.diagnosa_banding || (tpl && TEMPLATES[tpl] && TEMPLATES[tpl].diagnosis) || est.diagnosa_banding || p.fields.kel_utama || "").split("\n")[0].slice(0, 200);
     const job = { noreg, back: location.pathname + location.search, ts: Date.now(), fields, orders, dx, notes: [], tpl, fisikMode, est };
