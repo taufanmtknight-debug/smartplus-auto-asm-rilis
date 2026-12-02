@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.190.0
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.191.0
 // @namespace    smartplus-auto-asm-v221
-// @version      3.190.0
-// @description  v3.190.0 (dokter 30 Nov 2026): RESEP PULANG 📋 Tempel daftar obat — kekuatan obat di baris dicocokkan lebih tepat: kekuatan sama di nama master > kekuatan dari tabel bawaan (NITROKAF RETARD = 2,5 mg, NITROKAF RETARD FORTE = 5 mg) > nama tanpa kekuatan > kekuatan beda (selalu ⚠ "kekuatan beda — cek"). Sediaan lepas lambat (retard/SR/XR/CR/MR) tidak pernah dibelah: bila hanya itu yang ada -> ⚠ merah dan OK diblokir. Singkatan/sinonim (CPG, ISDN, HCT, spironolactone, furosemide…) dan format "Nitrokaf 2x2.5", "Cpg 1x75", "Furosemid 1x40 mg po" terbaca; dosis & jumlah dihitung ulang saat obat master diganti. Semua confirm/alert/prompt bawaan browser diganti kotak konfirmasi di panel AUTO ASM (Ya/Batal) supaya tab tidak macet.
+// @version      3.191.0
+// @description  v3.191.0 (dokter 1 Des 2026): JALUR CEPAT CLAUDE — Claude membaca Smartplus dengan 1 perintah, bukan halaman per halaman. CustomEvent "asm-perintah" (JSON {id, aksi, data}) -> "asm-hasil"; mode page juga window.AUTO_ASM. ambilDataPasien(noreg) = identitas, keluhan, SOAP/CPPT terakhir, TTV terbaru + O2 perawat, visit DPJP, lab (abnormal ditandai), KESAN radiologi, obat aktif, terapi & advis IGD, riwayat poli — GET paralel tanpa membuka halaman. ringkasSemuaPasienRanap() untuk MULTIPLE VISIT/PULANG. isiDraf(target, isi) mengisi kotak draf PAKET KONSUL / MULTIPLE VISIT / PULANG / CPPT IGD / RESEP PULANG lalu mengembalikan isinya; Save & Kirim WA tetap ditekan terpisah. Hanya GET (diuji), teks tanpa = ? &, opsi {potong:900}.
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -67,8 +67,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.190.0";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.190.0");
+  window.__SP_AUTO_ASM_LOADED__ = "3.191.0";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.191.0");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -11405,10 +11405,11 @@
   }
 
   // Hasil: { lines: ["- 11-09-2026 dr ... Sp.N: Dx ...\n  Th/\n  • obat 1\n  • obat 2"], count }
-  async function spBuildRiwayatPoliLines() {
-    const normRm = getCurrentIgdNorm();
+  // v3.191.0: normRm/base boleh diisi (JALUR CEPAT CLAUDE, pasien lain); kosong = pasien halaman IGD ini (perilaku lama).
+  async function spBuildRiwayatPoliLines(normRmIn = null, baseIn = null) {
+    const normRm = normRmIn || getCurrentIgdNorm();
     if (!normRm) return { lines: [], error: "no RM tidak terbaca" };
-    const base = smartplusBaseUrl();
+    const base = baseIn || smartplusBaseUrl();
     const cut = SP_RIWAYAT_POLI_WINDOW ? spCutoffKey(SP_RIWAYAT_POLI_WINDOW) : "";
     const visits = (await spFetchVisitList(base, normRm)).filter(spIsSpecialistPoliVisit)
       .filter((v) => !cut || (v.dateKey && v.dateKey >= cut))
@@ -17543,7 +17544,7 @@
           </div>`;
         const voice = spMvVoiceHtml(dr, i);
         if (!dr.values) return `<div class="sp-mv-card is-err">${head}${voice}<div class="sp-pkg-warn">${dr.error ? `⚠ Gagal menyusun CPPT: ${spMvEsc(dr.error)}` : '⏳ Menyusun CPPT…'}</div></div>`;
-        return `<div class="sp-mv-card${dr.status === 'ok' ? ' is-saved' : ''}" data-card="${i}">${head}${voice}
+        return `<div class="sp-mv-card${dr.status === 'ok' ? ' is-saved' : ''}" data-card="${i}" data-noreg="${spMvEsc(p.noreg)}">${head}${voice}
           ${dr.warn ? `<div class="sp-pkg-hint">⚠ ${spMvEsc(dr.warn)}</div>` : ''}
           <label class="sp-mv-f sp-mv-wide"><span>Keluhan</span><textarea data-f="keluhan_utama" rows="1">${spMvEsc(dr.values.keluhan_utama)}</textarea></label>
           <label class="sp-mv-f sp-mv-wide"><span>Objective</span><textarea data-f="objective" rows="4">${spMvEsc(dr.values.objective)}</textarea></label>
@@ -18704,7 +18705,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.190.0</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.191.0</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
@@ -21972,6 +21973,541 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       spAsistenOpen();
     }
   }, true);
+
+  // =========================
+  // v3.191.0: JALUR CEPAT CLAUDE (permintaan dokter 1 Des 2026)
+  // Claude (Claude in Chrome di laptop dokter) dulu membaca Smartplus halaman per halaman — tiap klik/baca = 1 kali bolak-balik.
+  // Kini satu perintah = semua data pasien sekaligus lewat GET paralel ke endpoint yang sudah dipakai PAKET KONSUL IGD/RANAP,
+  // CPPT VISIT, Tanya AI 📎 (tanpa membuka tab/halaman).
+  //   Perintah : document.dispatchEvent(new CustomEvent("asm-perintah", { detail: JSON-teks {id, aksi, data} }))
+  //   Jawaban  : event "asm-hasil" di document, detail = JSON-teks {id, ok, ...} (jalan di mode page maupun content Violentmonkey).
+  //   Mode page: juga window.AUTO_ASM.perintah(aksi, data) -> Promise objek jawaban.
+  // Aksi: ping, daftarPasienRanap, daftarPasienIgd, ambilDataPasien, ringkasSemuaPasienRanap, isiDraf, ambilHasil, status.
+  // ATURAN TETAP (diuji tests/uji_v3_191_jalur_cepat.js & e2e): jalur cepat HANYA GET — tidak pernah POST/simpan/klik Save atau
+  // Kirim WA. isiDraf hanya mengisi kotak draf panel AUTO ASM yang sedang terbuka lalu mengembalikan isinya untuk dicek; Save /
+  // Kirim WA tetap ditekan terpisah setelah izin dokter. Teks jawaban tanpa tanda = ? & (diganti ＝ ？ ＆; batas javascript_tool),
+  // opsi {potong: 900} -> jawaban berupa array potongan JSON ±900 huruf (gabungkan berurutan lalu JSON.parse).
+  // =========================
+  const SP_JC_VERSI = 1;
+  const SP_JC_AKSI = ["ping", "daftarPasienRanap", "daftarPasienIgd", "ambilDataPasien", "ringkasSemuaPasienRanap", "isiDraf", "ambilHasil", "status"];
+  const spJcJobs = new Map(); // kunci -> { aksi, mulai, selesai, status, progres, hasil }
+
+  // GET saja (pembungkus spFetch). Jalur cepat tidak memanggil fungsi pengirim apa pun.
+  function spJcGet(base, path) {
+    return spFetch(base + path, { method: "GET", credentials: "same-origin" }).then((r) => r.text());
+  }
+  function spJcDoc(html) { return new DOMParser().parseFromString(String(html || ""), "text/html"); }
+
+  // Teks jawaban: tanda = ? & diganti padanan lebar penuh, karakter kontrol dibuang (fungsi murni, diuji).
+  function spJcBersih(v) {
+    if (typeof v === "string") return v.replace(/=/g, "＝").replace(/\?/g, "？").replace(/&/g, "＆").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+    if (Array.isArray(v)) return v.map(spJcBersih);
+    if (v && typeof v === "object") { const o = {}; Object.keys(v).forEach((k) => { if (v[k] !== undefined) o[k] = spJcBersih(v[k]); }); return o; }
+    return v;
+  }
+  // JSON -> potongan ±n huruf (fungsi murni, diuji). Gabungan semua potongan = JSON utuh.
+  function spJcPotong(teks, n) {
+    const size = Math.max(200, Math.min(20000, Number(n) || 900));
+    const out = [];
+    for (let i = 0; i < teks.length; i += size) out.push(teks.slice(i, i + size));
+    return out.length ? out : [""];
+  }
+  function spJcClip(t, n) { const x = String(t || "").replace(/\r/g, "").trim(); return x.length > n ? x.slice(0, n).replace(/\s+\S*$/, "") + " …" : x; }
+  function spJcOne(t) { return String(t || "").replace(/\s*\n\s*/g, "; ").replace(/\s+/g, " ").trim(); }
+
+  // Identitas dari teks halaman pasien ("Data Pasien : NAMA, Tn / RM / REG ... / L / 37 Thn 2 Bln") (fungsi murni, diuji).
+  function spJcHeader(text) {
+    const t = String(text || "").replace(/\s+/g, " ");
+    const nm = t.match(/Data Pasien\s*:\s*([^/]+?)\s*\//i);
+    const um = t.match(/(\d+)\s*Thn(?:\s*(\d+)\s*Bln)?(?:\s*(\d+)\s*Hr)?/i);
+    const jk = t.match(/\/\s*(L|P)\s*\/\s*\d+\s*Thn/i);
+    return {
+      nama: nm ? nm[1].trim() : "",
+      umur: um ? `${um[1]} th${um[2] != null ? ` ${um[2]} bln` : ""}` : "",
+      umurBulan: um ? Number(um[1]) * 12 + Number(um[2] || 0) : null,
+      jk: jk ? (jk[1].toUpperCase() === "L" ? "Laki-laki" : "Perempuan") : ""
+    };
+  }
+
+  // Tanda vital terbaru dari baris CPPT (terbaru dulu): tiap kolom dari CPPT terbaru yang menulisnya s.d. 24 jam sebelum CPPT
+  // ber-TD/nadi (logika sama dengan PAKET KONSUL RANAP v3.143.0). O2 dari CPPT perawat terbaru (v3.140.0) (fungsi murni, diuji).
+  function spJcTtv(rows) {
+    rows = rows || [];
+    const vitOf = (r) => ({ ...spParseFreeVitals(r.oText), ...(r.fields || {}) });
+    const vRow = rows.find((r) => { const v = vitOf(r); return v.td || v.nadi; });
+    const out = {};
+    if (vRow) {
+      const now = vitOf(vRow);
+      const from = (vRow.time || 0) - 864e5;
+      for (const k of ["td", "nadi", "nafas", "suhu", "gcs"]) {
+        const r = rows.find((x) => (x.time || 0) >= from && vitOf(x)[k]);
+        if (r && r !== vRow) now[k] = vitOf(r)[k];
+      }
+      const tt = String(vRow.oText || "");
+      // v3.191.0 (uji live 2 Des 2026): kesadaran dari CPPT lain ≤24 jam ("kes cm" di teks bebas) dulu hilang.
+      let kes = now.kesadaran || spKesadaranText(tt);
+      if (!kes) for (const r of rows) { if (Math.abs((vRow.time || 0) - (r.time || 0)) > 864e5) continue; kes = (r.fields || {}).kesadaran || spKesadaranText(r.oText); if (kes) break; }
+      const sp = tt.match(/\b(?:spo2|saturasi|sat)\s*:?\s*(\d{2,3})\s*%?/i) ||
+        rows.filter((r) => (r.time || 0) >= from).map((r) => String(r.oText || "").match(/\b(?:spo2|saturasi|sat)\s*:?\s*(\d{2,3})\s*%?/i)).find(Boolean);
+      // v3.191.0 (uji live 2 Des 2026: 48/134 pasien ranap tanpa TD ≤24 jam): TD terakhir yang lebih lama ditulis dengan waktunya.
+      let tdWaktu = "";
+      if (!now.td) { const r = rows.find((x) => vitOf(x).td); if (r) { now.td = vitOf(r).td; tdWaktu = r.timeText || ""; } }
+      const td = String(now.td || "").match(/^(\d{2,3})\/(\d{2,3})$/);
+      Object.assign(out, {
+        waktu: vRow.timeText || "", oleh: vRow.isDoctor ? "dokter" : "perawat/PPA",
+        kesadaran: kes, keadaanUmum: now.keadaan_umum || "", gcs: now.gcs || "",
+        td: td && !(+td[1] < 50 || +td[1] > 260 || +td[2] > 200 || +td[2] >= +td[1]) ? now.td : "",
+        tdWaktu: td && tdWaktu ? tdWaktu : undefined,
+        nadi: now.nadi || "", napas: now.nafas || "", suhu: now.suhu || "", spo2: sp && +sp[1] <= 100 ? sp[1] : "",
+        lebihDari24Jam: Number.isFinite(vRow.time) && Date.now() - vRow.time > 864e5
+      });
+    }
+    const nurse = rows.find((r) => !r.isDoctor && /kep\b|\bns\b|perawat|bidan|keb\b/i.test(r.ppa || "") && String(r.oText || "").trim());
+    const o2 = nurse ? spNurseO2(nurse.oText) : "";
+    if (o2) out.o2Perawat = `${o2} (CPPT perawat ${nurse.timeText || ""})`.trim();
+    return out;
+  }
+
+  // TTV dari Assesment GADAR (data soap_gadar_edit) (fungsi murni).
+  function spJcTtvGadar(g) {
+    if (!g) return null;
+    const KES = { 1: "CM", 2: "Apatis", 3: "Somnolen", 4: "Sopor", 5: "Koma" };
+    const sp = (String(g.cek_fisik || "").match(/\b(?:spo2|saturasi|sat)\s*:?\s*(\d{2,3})\s*%/i) || [])[1] || "";
+    const o = { waktu: String(g.gadar_date || ""), kesadaran: KES[String(g.kesadaran || "").trim()] || spCleanGadarText(g.kesadaran),
+      gcs: spCleanGadarText(g.glosgow_coma), td: spCpptFieldValue("td", g.td), nadi: spCpptFieldValue("nadi", g.nadi),
+      napas: spCpptFieldValue("nafas", g.nafas), suhu: spCpptFieldValue("suhu", g.suhu), spo2: sp,
+      bb: String(spCleanGadarText(g.berat)).replace(/\s*kg$/i, "") };
+    Object.keys(o).forEach((k) => { if (!o[k]) delete o[k]; });
+    return o;
+  }
+
+  // Rencana GADAR -> terapi sementara IGD (sebelum baris advis) + advis per kepala SP_TX_HEADER (fungsi murni, diuji).
+  function spJcRencanaIgd(text) {
+    const segs = [{ head: "", lines: [] }];
+    spCleanGadarText(text).split("\n").forEach((l) => {
+      if (SP_TX_HEADER.test(l.trim())) segs.push({ head: l.trim(), lines: [] });
+      else if (l.trim()) segs[segs.length - 1].lines.push(l.trim());
+    });
+    return { terapiIgd: segs[0].lines, advis: segs.slice(1).filter((s) => s.lines.length).map((s) => ({ judul: s.head, isi: s.lines })) };
+  }
+
+  // Ekspertise radiologi -> KESAN/KESIMPULAN (fungsi murni, diuji). Tanpa kata kesan -> 2 baris terakhir.
+  function spJcKesan(lines) {
+    const L = spAiRadLines(lines);
+    if (!L.length) return "";
+    const i = L.findIndex((l) => /^\s*(kesan|kesimpulan|impresi|impression)\b/i.test(l));
+    const part = i >= 0 ? L.slice(i) : L.slice(-2);
+    return part.join(" ").replace(/^\s*(kesan|kesimpulan|impresi|impression)\s*:?\s*/i, "").replace(/\s+/g, " ").trim();
+  }
+
+  // Lembar lab -> { waktu, abnormal:[…], normal:[…]? } (fungsi murni, diuji). "!" = abnormal di Smartplus.
+  function spJcLabSheet(s, lengkap) {
+    const fmt = (r) => `${r.name} ${r.hasil}${r.satuan ? " " + r.satuan : ""}${r.normal ? ` (N ${r.normal})` : ""}${r.ket ? ` — ${r.ket}` : ""}`;
+    const items = (s.rows || []).filter((r) => r && r.type === "item" && String(r.hasil || "").trim());
+    const o = { waktu: s.dateText || "", kunjunganLalu: s.lalu || undefined, abnormal: items.filter((r) => r.flagged).map(fmt), jumlahNilai: items.length };
+    if (!items.length) o.catatan = "hasil belum keluar / belum divalidasi";
+    if (lengkap) o.normal = items.filter((r) => !r.flagged).map(fmt);
+    return o;
+  }
+
+  // Daftar e-resep (riwayat_resep) -> [{ id, waktu, ms, unit, dokter }].
+  function spJcResepList(html) {
+    const out = [];
+    for (const a of spJcDoc(html).querySelectorAll('[onclick*="load_resep_detail"]')) {
+      const c = [...((a.closest("tr") || {}).cells || [])].map((x) => x.textContent.replace(/\s+/g, " ").trim());
+      const id = ((a.getAttribute("onclick") || "").match(/'(\d+)'/) || [])[1];
+      if (id) out.push({ id, waktu: c[0] || a.textContent.trim(), ms: spReviewTs(c[0] || a.textContent) || spAiDateMs(c[0] || a.textContent), unit: c[1] || "", dokter: c[2] || "" });
+    }
+    return out;
+  }
+  function spJcResepItems(html) {
+    return [...spJcDoc(html).querySelectorAll("tr")].map((tr) => [...tr.querySelectorAll("td")].map((x) => x.textContent.replace(/\s+/g, " ").trim()))
+      .filter((c) => c.length >= 4 && c[0])
+      .map((c) => ({ nama: c[0], jenis: c[1] || "", dosis: c[3] || "", frek: c[4] || "", waktu: c[5] || "", ket: c[6] || "" }));
+  }
+  function spJcObatOk(o) {
+    return !!o.nama && !SP_BHP_RE.test(o.nama) && !/alkes|bhp|alat/i.test(o.jenis || "") &&
+      !/durante|intra\s*op|\bSAB\b|spinal|epidural|premedikasi|induksi anest/i.test(`${o.waktu || ""} ${o.ket || ""}`);
+  }
+  function spJcObatTeks(o) {
+    return [o.nama, o.dosis || o.ket, o.frek].map((x) => String(x || "").replace(/^[\s,;-]+|[\s,;-]+$/g, "")).filter((x) => x && x !== "-").join(" ");
+  }
+
+  // Satu baris CPPT -> ringkas {waktu, jenis, ppa, S, O, A, P, instruksi, eResep}.
+  function spJcCpptRow(r, lim = 1200) {
+    if (!r) return null;
+    const o = { waktu: r.timeText || "", jenis: r.type || "", ppa: r.ppa || "", dokter: !!r.isDoctor,
+      S: spJcClip(r.sText || r.keluhan, lim), O: spJcClip(r.oText, lim), A: spJcClip(r.diagnosis, 400), P: spJcClip(r.pText, lim), instruksi: spJcClip(r.instruksi, lim) };
+    const obat = (r.obat || []).map(spJcObatTeks).filter(Boolean);
+    if (obat.length) o.eResep = obat;
+    Object.keys(o).forEach((k) => { if (o[k] === "") delete o[k]; });
+    return o;
+  }
+
+  // Visit DPJP terakhir: PPA yang namanya ada di kolom DPJP daftar e-Ranap; bila tidak cocok -> spesialis (bukan anestesi)
+  // dengan CPPT terbanyak (aturan PAKET KONSUL RANAP) (fungsi murni, diuji).
+  function spJcVisitDpjp(rows, dokter) {
+    const doc = (rows || []).filter((r) => r.isDoctor);
+    const isAnes = (r) => /^Sp\.An$/i.test(spSpecialty(r.ppa));
+    const words = norm(dokter || "").split(" ").filter((w) => w.length >= 4 && w !== "dokter");
+    let hit = words.length ? doc.find((r) => words.some((w) => norm(r.ppa).includes(w))) : null;
+    if (!hit) {
+      const cnt = new Map();
+      doc.filter((r) => spSpecialty(r.ppa) && !isAnes(r)).forEach((r) => cnt.set(norm(r.ppa), (cnt.get(norm(r.ppa)) || 0) + 1));
+      const best = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (best) hit = doc.find((r) => norm(r.ppa) === best[0]);
+    }
+    return hit ? spJcCpptRow(hit) : null;
+  }
+
+  // Pasien IGD dicari di daftar IGD (6 halaman sekaligus) sampai ketemu / lebih dari `jam` jam.
+  // v3.191.0 (uji live: 8,7 dtk per pasien IGD): daftar 24 jam dulu & disimpan 2 menit; 72 jam hanya bila tidak ketemu.
+  let spJcIgdCache = null;
+  async function spJcDaftarIgd(base, jam) {
+    if (spJcIgdCache && spJcIgdCache.jam >= jam && Date.now() - spJcIgdCache.at < 120000) return spJcIgdCache.list;
+    const list = await spAdvisLoadPatients(base, null, jam);
+    spJcIgdCache = { at: Date.now(), jam, list };
+    return list;
+  }
+  async function spJcCariIgd(base, noreg) {
+    for (const jam of [24, 72]) {
+      const hit = (await spJcDaftarIgd(base, jam).catch(() => [])).find((x) => x.noreg === noreg);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  // ambilDataPasien: semua bagian GET paralel; tiap bagian dibatasi waktu & gagal diam-diam (dicatat di `gagal`).
+  async function spJcAmbilDataPasien(data = {}) {
+    const base = spSmartplusBase();
+    const noreg = String(data.noreg || getCurrentNoregAny() || "").trim();
+    if (!noreg) throw new Error("noreg kosong — isi data.noreg (No. Registrasi pasien)");
+    const ringkas = !!data.ringkas;
+    const nLab = Math.max(0, Math.min(12, data.lab != null ? +data.lab : ringkas ? 1 : 3));
+    const nRad = Math.max(0, Math.min(10, data.rad != null ? +data.rad : ringkas ? 1 : 5));
+    const t0 = Date.now();
+    const gagal = [];
+    const timed = (name, p, ms = 20000) => Promise.race([Promise.resolve().then(() => p),
+      recipeSleep(ms).then(() => { throw new Error("lebih dari " + Math.round(ms / 1000) + " dtk"); })])
+      .catch((err) => { gagal.push(`${name}: ${(err && err.message) || err}`); return null; });
+
+    // 1) identitas: daftar e-Ranap (cache 2 menit) -> bila tidak ada, daftar IGD.
+    const ranapList = data.pasien ? [] : await timed("daftar ranap", spFetchRanapPatients(base));
+    let pt = data.pasien || (ranapList || []).find((x) => x.noreg === noreg) || null;
+    let jenis = pt ? (pt.igd ? "igd" : "ranap") : "";
+    let normRm = String(data.norm || (pt && (pt.normRm || pt.norm)) || "");
+    let igdRow = null;
+    if (!jenis) {
+      const m = location.pathname.match(/pasien_detail\/([^/]+)\/([^/]+)/);
+      if (m && decodeURIComponent(m[1]) === noreg) normRm = normRm || decodeURIComponent(m[2]);
+      if (!normRm || data.cariIgd !== false) igdRow = await timed("daftar IGD", spJcCariIgd(base, noreg));
+      if (igdRow) normRm = normRm || igdRow.norm;
+      jenis = "igd";
+    }
+    if (!normRm) gagal.push("No.RM tidak ditemukan (isi data.norm) — GADAR & riwayat poli dilewati");
+    const ctx = { noreg, normRm, base };
+    const pagePath = jenis === "ranap" ? `/erm_ranap/main_content/${encodeURIComponent(noreg)}` : normRm ? `/soap_igd/pasien_detail/${encodeURIComponent(noreg)}/${encodeURIComponent(normRm)}/0` : "";
+
+    // 2) semua bagian sekaligus.
+    const [pageHtml, cpptHtml, gadar, labEntries, radEntries, resepHtml, poli, konsul] = await Promise.all([
+      pagePath ? timed("halaman pasien", spJcGet(base, pagePath)) : null,
+      timed("CPPT", spJcGet(base, `/nurse_station/eranap/cppt_viewer/${encodeURIComponent(noreg)}`)),
+      normRm ? timed("GADAR", spFetchAdmissionGadar(ctx)) : null,
+      nLab ? timed("daftar lab", spFetchLabEntries(base, noreg)) : null,
+      nRad ? timed("daftar radiologi", spFetchRadEntries(base, noreg)) : null,
+      timed("daftar e-resep", spJcGet(base, `/soap_eresep/riwayat_resep/${encodeURIComponent(noreg)}`)),
+      normRm && !ringkas && data.poli !== false ? timed("riwayat poli", spBuildRiwayatPoliLines(normRm, base)) : null,
+      data.konsul && jenis === "ranap" ? timed("teks konsul", spBuildKonsulRanap({ ...ctx, noShots: true }), 30000) : null
+    ]);
+    const rows = cpptHtml ? spParseCpptViewer(cpptHtml) : [];
+    const g = gadar && gadar.data ? gadar.data : null;
+
+    // 3) bagian kedua (butuh daftar): lembar lab, ekspertise, detail e-resep.
+    const resepAll = resepHtml ? spJcResepList(resepHtml) : [];
+    const hdr = spJcHeader(pageHtml ? spJcDoc(pageHtml).body.textContent : "");
+    // Awal kunjungan: CPPT "Tgl Masuk", GADAR saat masuk, jam daftar IGD; cadangan 30 hari.
+    const gMs = g ? spAiDateMs(g.gadar_date) : NaN;
+    let mulai = rows.map((r) => r.admitTime).find(Number.isFinite);
+    if (!Number.isFinite(mulai)) mulai = igdRow && igdRow.ts ? igdRow.ts : Number.isFinite(gMs) ? gMs : NaN;
+    const sinceMs = Number.isFinite(mulai) ? mulai - 864e5 : Date.now() - 30 * 864e5;
+    // v3.191.0 (uji live 2 Des 2026): riwayat lab/radiologi memuat SEMUA kunjungan (lab 2024 ikut) -> kunjungan ini dulu,
+    // lalu maks 1 hasil kunjungan sebelumnya yang ditandai "kunjunganLalu".
+    const byNew = (a, b) => String(b.sortKey).localeCompare(String(a.sortKey));
+    const entMs = (e) => spAiDateMs(e.dateText);
+    const visitPick = (list, n) => { const L = (list || []).slice().sort(byNew); const cur = L.filter((e) => !(entMs(e) < sinceMs)).slice(0, n);
+      return n ? cur.concat(L.filter((e) => entMs(e) < sinceMs).slice(0, 1).map((e) => ({ ...e, lalu: true }))) : []; };
+    const labPick = visitPick(labEntries, nLab);
+    const radPick = visitPick(radEntries, nRad);
+    const resepNow = resepAll.filter((r) => !(r.ms < sinceMs)).slice(0, ringkas ? 6 : 15);
+    const [labSheets, radDet, resepDet] = await Promise.all([
+      Promise.all(labPick.map((e) => timed("lab " + e.dateText, spJcGet(base, `/hasil_lab/hasil_lab/print_hasil_labx_by_id_sample/${encodeURIComponent(e.idSample)}/${encodeURIComponent(e.noreg)}`)
+        .then((h) => ({ dateText: e.dateText, lalu: !!e.lalu, rows: spParseLabSheet(h).rows }))))),
+      Promise.all(radPick.map((e) => timed("radiologi " + e.dateText, spJcGet(base, `/hasil_rad/hasil_rad/inner_hasil_rad_detail/${encodeURIComponent(e.noreg)}/${encodeURIComponent(e.idTrx)}`)
+        .then((h) => ({ waktu: e.dateText, pemeriksaan: e.exam, kesan: spJcKesan(spParseRadExpertise(h).lines) || "(ekspertise belum ada)", kunjunganLalu: e.lalu || undefined }))))),
+      Promise.all(resepNow.map((r) => timed("e-resep " + r.waktu, spJcGet(base, `/soap_eresep/inner_resep_detail/${encodeURIComponent(r.id)}`).then(spJcResepItems))))
+    ]);
+
+    // 4) susun.
+    const doc = rows.filter((r) => r.isDoctor && !/^Sp\.An$/i.test(spSpecialty(r.ppa)));
+    // v3.191.0 (uji live): "Keluhan -" / "Kel -" = kosong.
+    const kelOk = (r) => { const k = String(r.keluhan || r.sText || "").replace(/^\s*kel(?:uhan)?(?:\s+utama)?\s*:?\s*/i, "").trim(); return k.replace(/[^a-z]/gi, "").length >= 3 && !/^(idem|sda|s\.?d\.?a\.?|sqa|stqa|tetap|sama)\.?$/i.test(k); };
+    const kelRow = doc.find(kelOk);
+    const rencana = g ? spJcRencanaIgd(g.rencana_tindakan) : null;
+    const resep = resepNow.map((r, i) => ({ waktu: r.waktu, unit: r.unit, dokter: r.dokter, obat: (resepDet[i] || []).filter(spJcObatOk).map(spJcObatTeks) }))
+      .filter((r) => r.obat.length);
+    const latestMs = resepNow.map((r) => r.ms).filter(Number.isFinite).sort((a, b) => b - a)[0];
+    const seen = new Set();
+    const obatAktif = resepNow.flatMap((r, i) => (Number.isFinite(latestMs) && r.ms < latestMs - 48 * 3600e3 ? [] : (resepDet[i] || [])))
+      .filter(spJcObatOk).filter((o) => { const k = norm(o.nama); if (seen.has(k)) return false; seen.add(k); return true; }).map(spJcObatTeks);
+    const hariRawat = jenis === "ranap" && Number.isFinite(mulai) ? (() => { const d0 = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); }; return Math.round((d0(Date.now()) - d0(mulai)) / 864e5) + 1; })() : null;
+
+    const out = {
+      versi: SP_JC_VERSI,
+      jenis,
+      identitas: {
+        nama: (pt && (pt.name || pt.nama)) || (igdRow && igdRow.nama) || hdr.nama,
+        noRm: normRm, noReg: noreg, umur: hdr.umur, jk: hdr.jk,
+        ruang: jenis === "ranap" && pt ? [pt.kamar, pt.noKamar && `${pt.noKamar}${pt.bed ? "/" + pt.bed : ""}`, pt.kelas && `(${pt.kelas})`].filter(Boolean).join(" ") : "IGD",
+        dpjp: (pt && (pt.dokter || pt.dok)) || (igdRow && igdRow.dok) || "",
+        dxDaftar: jenis === "ranap" && pt ? pt.dx || "" : "",
+        statusIgd: igdRow ? igdRow.st || "" : undefined,
+        masuk: Number.isFinite(mulai) ? spFmtDate(mulai) : "",
+        hariRawat
+      },
+      keluhan: {
+        saatMasuk: spJcSaatMasuk(g, rows),
+        terakhir: kelRow ? spJcClip(spJcOne(kelRow.keluhan || kelRow.sText), 500) : "",
+        terakhirWaktu: kelRow ? kelRow.timeText : ""
+      },
+      soapDokterTerakhir: spJcCpptRow(doc[0]),
+      cpptTerakhir: rows.slice(0, ringkas ? 2 : 4).map((r) => spJcCpptRow(r, ringkas ? 500 : 1200)),
+      ttv: spJcTtv(rows),
+      ttvIgd: spJcTtvGadar(g),
+      gadarIgd: g ? {
+        waktu: String(g.gadar_date || ""), diagnosis: spJcClip(spCleanGadarText(g.diagnosa_banding), 400),
+        pemfis: ringkas ? undefined : spJcClip(spCleanGadarText(g.cek_fisik), 1500),
+        alergi: spCleanGadarText(g.alergi_note) || undefined
+      } : null,
+      visitDpjp: jenis === "ranap" ? spJcVisitDpjp(rows, pt && pt.dokter) : null,
+      lab: labSheets.filter(Boolean).map((s) => spJcLabSheet(s, !!data.labLengkap)),
+      radiologi: radDet.filter(Boolean),
+      obatAktif,
+      terapiIgd: rencana ? rencana.terapiIgd : [],
+      advisIgd: rencana ? rencana.advis : [],
+      eResep: ringkas ? undefined : resep,
+      riwayatPoli: poli ? (poli.lines || []) : undefined,
+      konsulRanap: konsul ? konsul.text : undefined,
+      gagal: gagal.length ? gagal : undefined,
+      waktuMs: Date.now() - t0
+    };
+    if (out.identitas.statusIgd === undefined) delete out.identitas.statusIgd;
+    return out;
+  }
+
+  // Keluhan saat masuk: KU + RPS GADAR (RPS saja bila sudah memuat KU); tanpa GADAR (masuk dari poli) -> keluhan ASM AWAL
+  // perawat (v3.191.0, uji live 2 Des 2026) (fungsi murni, diuji).
+  function spJcSaatMasuk(g, rows) {
+    if (g) {
+      const ku = spJcOne(spRpsOnly(spCleanGadarText(g.kel_utama))), rps = spJcOne(spRpsOnly(spCleanGadarText(g.riwayat_sakit_now)));
+      const same = ku && rps && norm(rps).includes(norm(ku).slice(0, 40));
+      const t = same || !ku ? rps : rps ? `${ku}. ${rps}` : ku;
+      if (t) return spJcClip(t, 700);
+    }
+    const asm = [...(rows || [])].reverse().find((r) => r.type === "ASM AWAL" && String(r.keluhan || "").trim());
+    return asm ? spJcClip(spJcOne(asm.keluhan), 500) : "";
+  }
+
+  // Jalankan fn untuk tiap item, maks `n` sekaligus.
+  async function spJcPool(items, n, fn) {
+    const out = new Array(items.length);
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (i < items.length) { const k = i++; out[k] = await fn(items[k], k); }
+    }));
+    return out;
+  }
+
+  // Saring daftar pasien rawat inap: {noreg:[…]} / {dokter:"…"} / {ruang:"…"} / {nama:"…"} (fungsi murni, diuji).
+  function spJcSaring(list, data = {}) {
+    const has = (a, b) => !b || norm(a).includes(norm(b));
+    const regs = Array.isArray(data.noreg) ? data.noreg.map(String) : data.noreg ? [String(data.noreg)] : null;
+    return (list || []).filter((p) => (!regs || regs.includes(p.noreg)) && has(p.dokter, data.dokter) && has(`${p.kamar} ${p.noKamar}`, data.ruang) && has(p.name, data.nama))
+      .slice(0, Math.max(1, Math.min(200, +data.batas || 200)));
+  }
+
+  async function spJcRingkasSemuaRanap(data = {}, job = null) {
+    const base = spSmartplusBase();
+    const t0 = Date.now();
+    const list = spJcSaring(await spFetchRanapPatients(base, true), data);
+    if (job) job.progres = `0/${list.length}`;
+    let done = 0;
+    const pasien = await spJcPool(list, Math.max(1, Math.min(8, +data.sekaligus || 5)), async (p) => {
+      let r;
+      try { r = await spJcAmbilDataPasien({ noreg: p.noreg, pasien: p, ringkas: data.lengkap ? false : true, lab: data.lab, rad: data.rad, labLengkap: data.labLengkap }); } catch (err) {
+        r = { jenis: "ranap", identitas: { nama: p.name, noRm: p.normRm, noReg: p.noreg }, gagal: [String((err && err.message) || err)] };
+      }
+      done++;
+      if (job) job.progres = `${done}/${list.length}`;
+      return r;
+    });
+    return { versi: SP_JC_VERSI, jumlah: pasien.length, pasien, waktuMs: Date.now() - t0 };
+  }
+
+  // ---------- isiDraf: hanya mengisi kotak draf panel AUTO ASM yang sedang terbuka (tanpa menyimpan) ----------
+  // Ganti isi bagian *S :* / *O :* / *A :* / *P :* teks konsul (fungsi murni, diuji). Bagian P berhenti sebelum "Mohon advis".
+  function spJcGantiBagian(teks, isi) {
+    let t = String(teks || "");
+    ["S", "O", "A", "P"].forEach((k) => {
+      if (isi[k] == null) return;
+      const re = new RegExp(`(\\*${k} :\\*\\n)([\\s\\S]*?)(?=\\n\\n\\*[SOAP] :\\*|\\n\\nMohon advis|$)`);
+      if (re.test(t)) t = t.replace(re, (m, h) => h + String(isi[k]).replace(/\s+$/, ""));
+      else throw new Error(`bagian *${k} :* tidak ada di teks konsul`);
+    });
+    return t;
+  }
+  function spJcSetVal(el, v) {
+    el.value = v;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return el.value;
+  }
+  const SP_JC_MV_FIELD = { S: "keluhan_utama", keluhan: "keluhan_utama", O: "objective", objective: "objective", P: "p_instruksi", instruksi: "p_instruksi",
+    td: "td", nadi: "nadi", suhu: "suhu", nafas: "nafas", napas: "nafas", rr: "nafas", gcs: "gcs", kesadaran: "kesadaran", keadaanUmum: "keadaan_umum",
+    keadaan_umum: "keadaan_umum", reaksiCahaya: "reaksi_cahaya", reaksi_cahaya: "reaksi_cahaya", keluhan_utama: "keluhan_utama", p_instruksi: "p_instruksi" };
+  const SP_JC_MV_SAVE = { multipleVisit: /save multiple visit/i, multiplePulang: /save multiple pulang/i, cpptIgd: /save multiple cppt/i };
+
+  async function spJcIsiDraf(data = {}) {
+    const target = String(data.target || "");
+    const isi = data.isi || {};
+    if (target === "paketKonsul") {
+      const ta = document.getElementById("sp-soap-ta");
+      if (!ta) throw new Error("panel PAKET KONSUL belum terbuka — jalankan PAKET KONSUL IGD/RANAP dulu");
+      if (ta.readOnly) throw new Error("kotak teks konsul ini hanya-baca (bukan mode edit)");
+      const v = spJcSetVal(ta, isi.teks != null ? String(isi.teks) : spJcGantiBagian(ta.value, isi));
+      return { target, nilai: { teks: v } };
+    }
+    if (SP_JC_MV_SAVE[target]) {
+      const menu = document.getElementById(MENU_ID);
+      const save = menu && menu.querySelector("#sp-mv-save");
+      if (!save || !SP_JC_MV_SAVE[target].test(save.textContent || "")) throw new Error(`panel ${target} belum terbuka (buka dari menu AUTO ASM dan buat drafnya dulu)`);
+      const noreg = String(data.noreg || "");
+      const card = noreg ? menu.querySelector(`#sp-mv-cards [data-card][data-noreg="${CSS.escape(noreg)}"]`) : null;
+      if (!card) throw new Error(`kartu draf pasien ${noreg || "(noreg kosong)"} tidak ada / belum selesai disusun`);
+      if (card.querySelector("[data-f]:disabled")) throw new Error("kartu sudah tersimpan / sedang disimpan — tidak diubah");
+      const unknown = Object.keys(isi).filter((k) => !SP_JC_MV_FIELD[k]);
+      if (unknown.length) throw new Error(`kolom tidak dikenal: ${unknown.join(", ")} (bisa: S, O, P, td, nadi, suhu, nafas, gcs, kesadaran, keadaanUmum, reaksiCahaya)`);
+      Object.entries(isi).forEach(([k, v]) => { const el = card.querySelector(`[data-f="${SP_JC_MV_FIELD[k]}"]`); if (el) spJcSetVal(el, String(v == null ? "" : v)); });
+      const nilai = {};
+      card.querySelectorAll("[data-f]").forEach((el) => { nilai[el.dataset.f] = el.value; });
+      return { target, noreg, nilai };
+    }
+    if (target === "resepPulang") {
+      const ta = document.getElementById("sp-rpp-text");
+      if (!ta) throw new Error("panel RESEP PULANG 📋 tempel daftar belum terbuka (pilih pasien dulu)");
+      spJcSetVal(ta, String(isi.teks != null ? isi.teks : (isi.daftar || []).join("\n")));
+      const out = { target, nilai: { teks: ta.value } };
+      if (data.baca !== false) {
+        // "🔎 Baca daftar" hanya membaca & mencocokkan master obat (tidak menyimpan).
+        const btn = document.getElementById("sp-rpp-read");
+        if (btn) {
+          btn.click();
+          const t0 = Date.now();
+          while (Date.now() - t0 < 15000) {
+            await recipeSleep(250);
+            const box = document.getElementById("sp-rpp-rows");
+            if (box && box.querySelector(".sp-rpp-row") && !/mencari di master/.test(box.textContent || "")) break;
+          }
+          out.baris = [...document.querySelectorAll("#sp-rpp-rows .sp-rpp-row")].map((r) => {
+            const f = (k) => (r.querySelector(`[data-f="${k}"]`) || {}).value || "";
+            return { baris: (r.querySelector(".sp-rpp-line") || {}).textContent || "", ikut: !!(r.querySelector("[data-rpp-inc]") || {}).checked,
+              obat: (r.querySelector("[data-rpp-obat]") || {}).value || "", tanda: (r.querySelector(".sp-rpp-badge") || {}).textContent || "",
+              catatan: (r.querySelector(".sp-rpp-note") || {}).textContent || "", dosis: f("dosis"), frekuensi: f("frekuensi"), waktu: f("waktu"), jumlah: f("jumlah"), keterangan: f("keterangan") };
+          });
+        }
+      }
+      return out;
+    }
+    throw new Error("target tidak dikenal — pakai paketKonsul, multipleVisit, multiplePulang, cpptIgd, resepPulang");
+  }
+
+  // ---------- jembatan perintah ----------
+  async function spJcJalankan(aksi, data, job) {
+    if (aksi === "ping") return { versi: SP_JC_VERSI, autoAsm: window.__SP_AUTO_ASM_LOADED__ || document.documentElement.getAttribute("data-sp-auto-asm") || "",
+      halaman: spAiPageKind() || "lain", noregHalaman: getCurrentNoregAny() || "", aksi: SP_JC_AKSI };
+    if (aksi === "daftarPasienRanap") {
+      const list = spJcSaring(await spFetchRanapPatients(spSmartplusBase(), !!data.segar), data);
+      return { jumlah: list.length, pasien: list.map((p) => ({ noreg: p.noreg, noRm: p.normRm, nama: p.name, ruang: `${p.kamar} ${p.noKamar}/${p.bed}`.trim(), kelas: p.kelas, dx: p.dx, dpjp: p.dokter })) };
+    }
+    if (aksi === "daftarPasienIgd") {
+      const list = await spJcDaftarIgd(spSmartplusBase(), Math.max(1, Math.min(72, +data.jam || 24)));
+      return { jumlah: list.length, pasien: list.map((p) => ({ noreg: p.noreg, noRm: p.norm, nama: p.nama, daftar: p.reg, dokter: p.dok, status: p.st })) };
+    }
+    if (aksi === "ambilDataPasien") return spJcAmbilDataPasien(data);
+    if (aksi === "ringkasSemuaPasienRanap") return spJcRingkasSemuaRanap(data, job);
+    if (aksi === "isiDraf") return spJcIsiDraf(data);
+    if (aksi === "ambilHasil" || aksi === "status") {
+      const j = spJcJobs.get(String(data.kunci || ""));
+      if (!j) throw new Error("kunci tidak ada (hasil disimpan 10 perintah terakhir)");
+      if (aksi === "status" || j.status !== "selesai") return { kunci: data.kunci, aksiAsal: j.aksi, status: j.status, progres: j.progres || "", detik: Math.round(((j.selesai || Date.now()) - j.mulai) / 1000) };
+      const i = data.i != null ? +data.i : null;
+      return i == null ? { kunci: data.kunci, jumlahPotongan: j.potongan.length } : { kunci: data.kunci, i, dari: j.potongan.length, potongan: j.potongan[i] };
+    }
+    throw new Error(`aksi tidak dikenal: ${aksi} (bisa: ${SP_JC_AKSI.join(", ")})`);
+  }
+
+  // Satu perintah -> objek jawaban {id, ok, ...}. Hasil besar disimpan (ambilHasil) dan bisa dipotong (data.potong).
+  async function spJcPerintah(id, aksi, data = {}) {
+    id = String(id || `asm${Date.now().toString(36)}`);
+    if (aksi !== "ping" && spUserLockOn() && !spUserOkNow) return { id, ok: false, galat: "AUTO ASM terkunci untuk akun ini (kunci user) — login sebagai dokter pemilik" };
+    if (!SP_JC_AKSI.includes(aksi)) return { id, ok: false, galat: `aksi tidak dikenal: ${aksi} (bisa: ${SP_JC_AKSI.join(", ")})` };
+    const lacak = !["ping", "ambilHasil", "status"].includes(aksi);
+    const job = { aksi, mulai: Date.now(), status: "berjalan", progres: "", potongan: [] };
+    if (lacak) {
+      spJcJobs.set(id, job);
+      while (spJcJobs.size > 10) spJcJobs.delete(spJcJobs.keys().next().value);
+    }
+    if (lacak && data && data.latar) {
+      // v3.191.0 (uji live: ringkas 134 pasien = 173 dtk > batas 45 dtk javascript_tool): jalan di latar, ambil dengan status/ambilHasil.
+      const d2 = { ...data }; delete d2.latar;
+      spJcPerintah(id, aksi, d2);
+      return { id, ok: true, kunci: id, hasil: { status: "berjalan", kunci: id, petunjuk: "cek aksi status {kunci}, lalu ambilHasil {kunci, i}" } };
+    }
+    let res;
+    try {
+      const hasil = spJcBersih(await spJcJalankan(aksi, data || {}, job));
+      const json = JSON.stringify(hasil);
+      job.potongan = spJcPotong(json, data && data.potong);
+      res = data && data.potong ? { id, ok: true, kunci: lacak ? id : undefined, potongan: job.potongan, jumlahPotongan: job.potongan.length } : { id, ok: true, kunci: lacak ? id : undefined, hasil };
+    } catch (err) {
+      res = { id, ok: false, galat: spJcBersih(String((err && err.message) || err)) };
+    }
+    job.status = res.ok ? "selesai" : "gagal";
+    job.selesai = Date.now();
+    return res;
+  }
+
+  function spJcPasangJembatan() {
+    if (document.documentElement.getAttribute("data-sp-asm-jalur-cepat")) return;
+    document.documentElement.setAttribute("data-sp-asm-jalur-cepat", String(SP_JC_VERSI));
+    document.addEventListener("asm-perintah", (e) => {
+      let msg = e && e.detail;
+      try { if (typeof msg === "string") msg = JSON.parse(msg); } catch (_) { msg = null; }
+      const kirim = (o) => document.dispatchEvent(new CustomEvent("asm-hasil", { detail: JSON.stringify(o) }));
+      if (!msg || typeof msg !== "object") { kirim({ id: "", ok: false, galat: "detail harus JSON teks {id, aksi, data}" }); return; }
+      spJcPerintah(msg.id, String(msg.aksi || ""), msg.data || {}).then(kirim, (err) => kirim({ id: msg.id || "", ok: false, galat: spJcBersih(String((err && err.message) || err)) }));
+    });
+    // Mode page (atau @grant unsafeWindow): window.AUTO_ASM untuk dipanggil langsung dari halaman.
+    const api = {
+      versi: SP_JC_VERSI,
+      perintah: (aksi, data) => spJcPerintah("", aksi, data),
+      ambilDataPasien: (noreg, opsi = {}) => spJcPerintah("", "ambilDataPasien", { ...opsi, noreg }),
+      ringkasSemuaPasienRanap: (opsi = {}) => spJcPerintah("", "ringkasSemuaPasienRanap", opsi),
+      isiDraf: (target, isi, opsi = {}) => spJcPerintah("", "isiDraf", { ...opsi, target, isi })
+    };
+    try { window.AUTO_ASM = api; } catch (_) {}
+    try { if (typeof unsafeWindow !== "undefined" && unsafeWindow && unsafeWindow !== window) unsafeWindow.AUTO_ASM = api; } catch (_) {}
+  }
+  spJcPasangJembatan();
 
   // =========================
   // v3.101.0 (permintaan dokter 15 Okt 2026): 🧠 TANYA AI — tanya jawab dengan Claude (seperti Claude chat), tombol 🧠 di
