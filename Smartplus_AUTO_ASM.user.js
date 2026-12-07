@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.193.1
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.0
 // @namespace    smartplus-auto-asm-v221
-// @version      3.193.1
-// @description  v3.193.1 (dokter 7 Des 2026): PAKET KONSUL RANAP — instruksi spesialis konsulen (48 jam terakhir) ditulis juga di P; judul "KONSUL dr … :" di Rencana GADAR dibaca sebagai advis.
+// @version      3.194.0
+// @description  v3.194.0 (dokter 7 Des 2026: AUTO ASM di Chromium tablet Linux): 🎤 dikte — bila layanan suara online gagal (Chromium Linux tanpa layanan suara Google) dipakai pengenalan suara di perangkat (paket Bahasa Indonesia diunduh sekali); saran cadangan sesuai sistem (bukan selalu Win + H). Film PACS yang pop-up-nya diblokir dibuka sebagai tab latar Violentmonkey. Salin jawaban 🧠 Tanya AI jalan di Smartplus http.
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -39,6 +39,14 @@
     } catch (_) {}
     return false;
   }
+  // v3.194.0: tab film yang dibuka lewat GM_openInTab (pop-up diblokir) tidak punya window.name -> dibawa di #spcap=…
+  try {
+    const mm = /^#spcap=([^&]+)$/.exec(location.hash || "");
+    if (mm && /osimis-viewer|\/app\//i.test(location.pathname)) {
+      window.name = decodeURIComponent(mm[1]);
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    }
+  } catch (_) {}
   // v3.11.0: mode khusus di jendela viewer PACS yang dibuka AUTO PENUNJANG (lihat runOrthancCapture).
   if (/^spcap\|/.test(window.name || "") && /osimis-viewer|\/app\//i.test(location.pathname)) {
     runOrthancCapture();
@@ -67,8 +75,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.193.1";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.193.1");
+  window.__SP_AUTO_ASM_LOADED__ = "3.194.0";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.0");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -12145,6 +12153,17 @@
       };
       window.addEventListener("message", onMsg);
       w = window.open(spPacsLightUrl(url), name, "width=900,height=700");
+      // v3.194.0 (uji tablet Chromium Linux 7 Des 2026: "pop-up diblokir"): jendela film dibuka setelah menunggu data, jadi
+      // Chromium menganggapnya pop-up dan memblokir. Cadangan: tab latar lewat Violentmonkey (GM_openInTab tidak terkena
+      // pemblokir pop-up); hasil film tetap sampai lewat penyimpanan GM (jalur v3.132.0), tab ditutup saat selesai.
+      if (!w && typeof GM_openInTab === "function") {
+        try {
+          const u = new URL(spPacsLightUrl(url), location.href);
+          u.hash = "spcap=" + encodeURIComponent(name);
+          const t = GM_openInTab(u.href, { active: false, insert: true });
+          if (t) w = { get closed() { return !!t.closed; }, close() { try { t.close(); } catch (_) {} } };
+        } catch (_) { w = null; }
+      }
       if (!w) { finish({ ok: false, blocked: true, url }); return; }
       // v3.132.0: jendela yang sudah menjawab (sedang memuat film, mis. di HP lewat data seluler) diberi waktu
       // tambahan sampai 3x batas; jendela yang tidak menjawab sama sekali tetap dihentikan pada batas biasa.
@@ -18860,7 +18879,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.193.1</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.0</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
@@ -20316,10 +20335,51 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     return (spIsEdge(ua) ? "edge" : "chrome") + "://flags/#unsafely-treat-insecure-origin-as-secure";
   }
 
+  // v3.194.0 (permintaan dokter 7 Des 2026: AUTO ASM di Chromium tablet Linux). Chromium bawaan distro Linux tidak membawa
+  // kunci layanan suara Google -> pengenalan suara biasa selalu galat "network". Chromium/Chrome baru punya pengenalan suara
+  // DI PERANGKAT (offline, SpeechRecognition.available/install + processLocally): bila layanan biasa gagal "network", dicoba
+  // yang di perangkat; paket Bahasa Indonesia diunduh sekali (perlu ketukan 🎤 lagi). Pilihan diingat di localStorage.
+  const SP_DIKTE_LOKAL_LS = "sp-dikte-lokal";
+  function spOsKind(ua) {
+    const u = ua == null ? (navigator.userAgent || "") : String(ua);
+    if (/Android/i.test(u)) return "android";
+    if (/iPhone|iPad|iPod/i.test(u)) return "ios";
+    if (/CrOS/.test(u)) return "chromeos";
+    if (/Windows/i.test(u)) return "windows";
+    if (/Macintosh|Mac OS X/i.test(u)) return "mac";
+    if (/Linux|X11/i.test(u)) return "linux";
+    return "";
+  }
+  // Saran cadangan bila dikte browser tidak jalan, sesuai sistem operasi.
+  function spDikteCadangan(ua) {
+    const os = spOsKind(ua);
+    if (os === "windows") return "pakai Win + H (dikte Windows)";
+    if (os === "android" || os === "ios") return "ketuk 🎤 di keyboard HP";
+    if (os === "linux") return "pakai 🎤 di keyboard layar tablet bila ada, atau Google Chrome resmi untuk Linux";
+    if (os === "mac") return "pakai Dikte macOS (tekan Fn dua kali)";
+    return "pakai dikte bawaan keyboard/sistem";
+  }
+  function spSrLocalApi(SR) { return !!(SR && typeof SR.available === "function"); }
+  async function spSrLocalStatus(SR, lang) {
+    try { return String(await SR.available({ langs: [lang], processLocally: true })); } catch (_) { return ""; }
+  }
+  function spDikteLokalOn() { try { return localStorage.getItem(SP_DIKTE_LOKAL_LS) === "1"; } catch (_) { return false; } }
+  function spDikteLokalSet(on) { try { on ? localStorage.setItem(SP_DIKTE_LOKAL_LS, "1") : localStorage.removeItem(SP_DIKTE_LOKAL_LS); } catch (_) {} }
+
   function spVoiceStart() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      toast("DIKTE SUARA tidak didukung browser ini (Firefox). Pakai Chrome/Edge, atau dikte bawaan Windows: tekan Win + H di kolom isian.");
+      toast("DIKTE SUARA tidak didukung browser ini (Firefox). Pakai Chrome/Edge/Chromium, atau " + spDikteCadangan() + ".");
+      return;
+    }
+    // v3.194.0: paket suara Bahasa Indonesia di perangkat perlu diunduh -> butuh ketukan dokter (aturan browser), jadi di sini.
+    if (spVoice.needInstall && typeof SR.install === "function") {
+      spVoice.needInstall = false;
+      toast("⏬ Mengunduh paket suara Bahasa Indonesia (sekali saja)…");
+      Promise.resolve().then(() => SR.install({ langs: ["id-ID"], processLocally: true })).then((ok) => {
+        if (ok) { spDikteLokalSet(true); toast("✅ Paket suara siap. Tekan 🎤 lagi untuk mulai dikte (diproses di tablet, tanpa internet)."); }
+        else toast("Paket suara Bahasa Indonesia gagal diunduh. " + spDikteCadangan() + ".");
+      }).catch((e) => toast("Unduh paket suara gagal: " + (e && e.message || e) + ". " + spDikteCadangan() + "."));
       return;
     }
     const active = document.activeElement;
@@ -20330,6 +20390,8 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
 
     const rec = new SR();
     rec.lang = "id-ID";
+    rec.spLocal = spDikteLokalOn() && spSrLocalApi(SR);
+    if (rec.spLocal) { try { rec.processLocally = true; } catch (_) {} }
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -20365,6 +20427,29 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     };
     rec.onerror = (ev) => {
       const err = ev && ev.error;
+      // v3.194.0: layanan suara biasa tak terjangkau (Chromium Linux tanpa kunci Google, atau internet putus) -> coba
+      // pengenalan suara di perangkat. Selama pengecekan, onend tidak memulai ulang (spVoice.checkingLocal).
+      if (err === "network" && !rec.spLocal && !spVoice.localTried && spOsKind() === "linux" && spSrLocalApi(SR)) {
+        spVoice.localTried = true;
+        spVoice.checkingLocal = true;
+        spSrLocalStatus(SR, "id-ID").then((st) => {
+          spVoice.checkingLocal = false;
+          if (!spVoice.on || spVoice.rec !== rec) return;
+          if (st === "available") {
+            spDikteLokalSet(true);
+            rec.spLocal = true;
+            try { rec.processLocally = true; } catch (_) {}
+            try { rec.start(); toast("🎤 Layanan suara online tidak terjangkau — dikte memakai pengenalan suara di perangkat."); return; } catch (_) {}
+            spVoiceStop("DIKTE SUARA gagal mulai ulang. Tekan 🎤 lagi.");
+          } else if (st === "downloadable" || st === "downloading") {
+            spVoice.needInstall = true;
+            spVoiceStop("DIKTE SUARA: layanan suara online tidak tersedia di browser ini. Tekan 🎤 sekali lagi untuk mengunduh paket suara Bahasa Indonesia (sekali saja, lalu jalan tanpa internet).");
+          } else {
+            spVoiceStop("DIKTE SUARA berhenti: layanan suara tidak tersedia di browser ini. " + spDikteCadangan() + ".");
+          }
+        });
+        return;
+      }
       if (err === "network") spVoice.netTries = (spVoice.netTries || 0) + 1;
       // diam sebentar / internet putus sebentar (mode ASISTEN) -> dilanjutkan otomatis (onend)
       if (!spVoiceErrFatal(err, spVoice.raw, spVoice.netTries || 0)) return;
@@ -20374,10 +20459,10 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
         "not-allowed": window.isSecureContext
           ? "izin mikrofon ditolak. Klik ikon gembok/mikrofon di bilah alamat -> Izinkan mikrofon."
           : "browser menolak mikrofon karena Smartplus memakai http (tidak aman). Minta IT menambahkan alamat Smartplus di " +
-            spBrowserFlagUrl() + ", atau pakai Win + H. Di HP: ketuk 🎤 di keyboard.",
-        "service-not-allowed": "layanan pengenalan suara browser tidak diizinkan. Pakai Win + H (dikte Windows).",
-        "audio-capture": "mikrofon tidak ditemukan. Cek headset/mikrofon PC.",
-        "network": "layanan pengenalan suara butuh internet dan sedang tidak terjangkau. Pakai Win + H.",
+            spBrowserFlagUrl() + ", atau " + spDikteCadangan() + ".",
+        "service-not-allowed": "layanan pengenalan suara browser tidak diizinkan. " + spDikteCadangan() + ".",
+        "audio-capture": "mikrofon tidak ditemukan. Cek headset/mikrofon perangkat.",
+        "network": "layanan pengenalan suara butuh internet dan sedang tidak terjangkau. " + spDikteCadangan() + ".",
         "language-not-supported": "Bahasa Indonesia tidak tersedia di browser ini."
       }[err] || ("galat " + err);
       spVoiceStop("DIKTE SUARA berhenti: " + why);
@@ -20385,6 +20470,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     rec.onend = () => {
       // Chrome menghentikan pengenalan setelah jeda/±60 dtk: lanjutkan selama dikte masih aktif.
       // v3.93.0: mode ASISTEN tidak pernah berhenti sendiri (hanya ⏹ / Esc / "stop rekam").
+      if (spVoice.checkingLocal && spVoice.rec === rec) return; // v3.194.0: sedang cek pengenalan suara di perangkat
       if (spVoice.on && spVoice.rec === rec && spVoice.raw) spVoiceFlushInterim();
       // v3.95.0: halaman tersembunyi (layar mati) -> start() pasti gagal; tunggu layar menyala.
       if (spVoice.on && spVoice.rec === rec && spVoice.raw && document.visibilityState !== "visible") { spVoice.paused = true; return; }
@@ -22033,7 +22119,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     } else {
       spAsistenSetStatus(spAsistenGetMode() === "percakapan"
         ? "Mode percakapan: tekan 🎤 Dengar, lakukan anamnesa seperti biasa, lalu ⏹ — Claude merangkum otomatis."
-        : "Multiple visit: tekan 🎤 Dengar, sebut nama pasien lalu visit, sebut pasien berikutnya, dst. ⏹ bila selesai → preview MULTIPLE VISIT. Mic diblokir? Klik kotak lalu tekan Win + H.");
+        : "Multiple visit: tekan 🎤 Dengar, sebut nama pasien lalu visit, sebut pasien berikutnya, dst. ⏹ bila selesai → preview MULTIPLE VISIT. Mic diblokir? Klik kotak lalu " + spDikteCadangan() + ".");
     }
     panel.querySelector("textarea").focus();
   }
@@ -23720,8 +23806,9 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       if (t.dataset.rmimg != null) { spAiChat.images.splice(Number(t.dataset.rmimg), 1); renderThumbs(); return; }
       if (t.dataset.copy != null) {
         const m = spAiChat.view[Number(t.dataset.copy)];
-        try { await navigator.clipboard.writeText((m && m.text) || ""); toast("Jawaban disalin."); }
-        catch (_) { toast("Tidak bisa menyalin otomatis. Blok teksnya lalu salin manual."); }
+        // v3.194.0: Smartplus http -> navigator.clipboard tidak ada (Chromium Linux/Chrome); pakai penyalin cadangan AUTO SOAP.
+        if (await copySoapText((m && m.text) || "")) toast("Jawaban disalin.");
+        else toast("Tidak bisa menyalin otomatis. Blok teksnya lalu salin manual.");
       }
     });
 
