@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.191.0
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.193.1
 // @namespace    smartplus-auto-asm-v221
-// @version      3.191.0
-// @description  v3.191.0 (dokter 1 Des 2026): JALUR CEPAT CLAUDE — Claude membaca Smartplus dengan 1 perintah, bukan halaman per halaman. CustomEvent "asm-perintah" (JSON {id, aksi, data}) -> "asm-hasil"; mode page juga window.AUTO_ASM. ambilDataPasien(noreg) = identitas, keluhan, SOAP/CPPT terakhir, TTV terbaru + O2 perawat, visit DPJP, lab (abnormal ditandai), KESAN radiologi, obat aktif, terapi & advis IGD, riwayat poli — GET paralel tanpa membuka halaman. ringkasSemuaPasienRanap() untuk MULTIPLE VISIT/PULANG. isiDraf(target, isi) mengisi kotak draf PAKET KONSUL / MULTIPLE VISIT / PULANG / CPPT IGD / RESEP PULANG lalu mengembalikan isinya; Save & Kirim WA tetap ditekan terpisah. Hanya GET (diuji), teks tanpa = ? &, opsi {potong:900}.
+// @version      3.193.1
+// @description  v3.193.1 (dokter 7 Des 2026): PAKET KONSUL RANAP — instruksi spesialis konsulen (48 jam terakhir) ditulis juga di P; judul "KONSUL dr … :" di Rencana GADAR dibaca sebagai advis.
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -67,8 +67,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.191.0";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.191.0");
+  window.__SP_AUTO_ASM_LOADED__ = "3.193.1";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.193.1");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -263,6 +263,125 @@
     setTimeout(tick, 5000);
     setInterval(tick, spUserPollMs());
   }
+  // =========================
+  // v3.192.0 (izin dokter 6 Des 2026): MODE UJI — tidak ada yang tersimpan dari tab ini.
+  // Pengaman uji yang dipasang di halaman TIDAK menjangkau fetch milik AUTO ASM (Violentmonkey punya fetch sendiri; uji live
+  // 28 Nov & 6 Des 2026). Maka pengaman dipasang di DUA sisi: (1) fetch() di dalam script ini, (2) script di halaman Smartplus.
+  // Nyala: jalur cepat aksi "modeUji", atau alamat berakhiran #asm-uji. Berlaku per TAB (sessionStorage), ikut saat muat ulang.
+  // Mati: hanya tombol di pita oranye. Semua memakai function (bukan const) karena dipakai sebelum baris ini dijalankan.
+  // =========================
+  function spUjiOn() {
+    try { if (document.documentElement.hasAttribute("data-sp-uji")) return true; } catch (_) {}
+    try { return sessionStorage.getItem("sp-auto-asm-uji") === "1"; } catch (_) { return false; }
+  }
+  // true = permintaan ini boleh lewat saat mode uji (fungsi murni, diuji). Bukan GET hanya boleh untuk cek/cari yang tidak menyimpan.
+  function spUjiBoleh(method, url) {
+    const path = String(url || "").replace(/^https?:\/\/[^/]+/i, "").split(/[?#]/)[0];
+    if (/^(GET|HEAD)$/i.test(String(method || "GET"))) return !/(?:^|[\/_])(?:act|simpan|save|insert|update|delete|hapus|batal)(?:[\/_]|$)/i.test(path);
+    return /\/soap_eresep\/check\w*$/i.test(path) || /\/soap_igd\/pasien_igd_list\/?$/i.test(path);
+  }
+  // Daftar yang ditolak: hanya di memori tab ini (tidak disimpan, tidak dikirim).
+  function spUjiCatat(o) {
+    const list = spUjiCatat.list || (spUjiCatat.list = []);
+    list.push({ jalur: String(o.jalur || ""), method: String(o.method || ""), url: String(o.url || "").replace(/^https?:\/\/[^/]+/i, ""), isi: String(o.isi || "").slice(0, 20000) });
+    if (list.length > 100) list.shift();
+  }
+  // Semua fetch(...) di script ini lewat sini (menutupi fetch bawaan di dalam pembungkus script).
+  function fetch(url, opts) {
+    const u = (url && url.url) || url;
+    const m = String((opts && opts.method) || (url && url.method) || "GET").toUpperCase();
+    if (spUjiOn() && !spUjiBoleh(m, u)) {
+      spUjiCatat({ jalur: "asm", method: m, url: u, isi: opts && opts.body });
+      return Promise.reject(new Error("MODE UJI: tidak dikirim/disimpan"));
+    }
+    return window.fetch(url, opts);
+  }
+  // Dijalankan DI HALAMAN (lewat <script>), jadi harus berdiri sendiri.
+  function spUjiPengamanHalaman(boleh) {
+    const root = document.documentElement;
+    if (window.__asmUji) { root.setAttribute("data-sp-uji-halaman", "1"); return; }
+    window.__asmUji = true;
+    const catat = (jalur, method, url, isi) => {
+      document.dispatchEvent(new CustomEvent("asm-uji-tolak", { detail: JSON.stringify({ jalur, method, url: String(url || ""), isi: typeof isi === "string" ? isi : "" }) }));
+    };
+    const isiForm = (f) => { try { return f ? new URLSearchParams(new FormData(f)).toString() : ""; } catch (_) { return ""; } };
+    const of = window.fetch;
+    window.fetch = function (u, o) {
+      const m = String((o && o.method) || (u && u.method) || "GET").toUpperCase(), a = (u && u.url) || u;
+      if (!boleh(m, a)) { catat("fetch", m, a, o && o.body); return Promise.reject(new Error("MODE UJI")); }
+      return of.apply(window, arguments);
+    };
+    const X = XMLHttpRequest.prototype, oo = X.open, os = X.send;
+    X.open = function (m, u) { this.__ujiM = m; this.__ujiU = u; return oo.apply(this, arguments); };
+    X.send = function (b) {
+      if (boleh(this.__ujiM, this.__ujiU)) return os.apply(this, arguments);
+      catat("xhr", this.__ujiM, this.__ujiU, b);
+      setTimeout(() => { this.dispatchEvent(new Event("error")); this.dispatchEvent(new Event("loadend")); }, 0);
+    };
+    if (navigator.sendBeacon) navigator.sendBeacon = function (u, b) { catat("beacon", "POST", u, b); return false; };
+    const F = HTMLFormElement.prototype;
+    F.submit = function () { catat("form", this.method, this.getAttribute("action"), isiForm(this)); };
+    F.requestSubmit = F.submit;
+    window.addEventListener("submit", (e) => {
+      catat("form", e.target.method, e.target.getAttribute("action"), isiForm(e.target));
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+    // Tombol Simpan/Hapus milik Smartplus. Panel AUTO ASM (id sp-…) tetap bisa ditekan: kirimannya ditolak di lapis fetch.
+    window.addEventListener("click", (e) => {
+      const b = e.target && e.target.closest && e.target.closest("button,a,input[type=submit],input[type=button]");
+      if (!b || b.closest('[id^="sp-"]')) return;
+      const t = [b.innerText, b.value, b.id, b.getAttribute("onclick"), b.getAttribute("href")].join(" ");
+      if (!/simpan|s i m p a n|save|hapus|delete|batal/i.test(t)) return;
+      catat("klik", "", b.id || "tombol", isiForm(b.closest("form")));
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+    window.confirm = () => false;
+    window.alert = () => {};
+    root.setAttribute("data-sp-uji-halaman", "1");
+  }
+  // Nyalakan (atau pasang ulang setelah muat ulang). pengamanHalaman false = JANGAN lanjut uji.
+  function spUjiPasang() {
+    const root = document.documentElement;
+    try { sessionStorage.setItem("sp-auto-asm-uji", "1"); } catch (_) {}
+    root.setAttribute("data-sp-uji", "1");
+    if (!spUjiPasang.dengar) {
+      spUjiPasang.dengar = true;
+      document.addEventListener("asm-uji-tolak", (e) => { try { spUjiCatat(JSON.parse(e.detail)); } catch (_) {} });
+    }
+    const s = document.createElement("script");
+    s.textContent = `(${spUjiPengamanHalaman.toString()})(${spUjiBoleh.toString()});`;
+    root.appendChild(s);
+    s.remove();
+    const aman = root.getAttribute("data-sp-uji-halaman") === "1";
+    let bar = document.getElementById("sp-uji-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "sp-uji-bar";
+      const teks = document.createElement("span");
+      const off = document.createElement("button");
+      off.type = "button";
+      off.textContent = "Matikan";
+      off.style.cssText = "margin-left:10px;padding:4px 10px;border:0;border-radius:6px;font-weight:700;cursor:pointer";
+      off.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        try { sessionStorage.removeItem("sp-auto-asm-uji"); } catch (_) {}
+        if (/^#asm-uji$/i.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+        location.reload();
+      });
+      bar.append(teks, off);
+      root.appendChild(bar);
+    }
+    bar.style.cssText = `position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:7px 10px;text-align:center;color:#fff;font:700 14px Arial,sans-serif;background:${aman ? "#c2410c" : "#b91c1c"}`;
+    bar.firstChild.textContent = aman ? "MODE UJI — tidak ada yang tersimpan" : "MODE UJI — pengaman tidak lengkap, jangan lanjut";
+    return { aktif: true, pengamanHalaman: aman };
+  }
+  function spUjiStatus(lengkap) {
+    const list = spUjiCatat.list || [];
+    return { aktif: spUjiOn(), pengamanHalaman: document.documentElement.getAttribute("data-sp-uji-halaman") === "1",
+      ditolak: list.map((x) => (lengkap ? x : { jalur: x.jalur, method: x.method, url: x.url, kolom: [...new URLSearchParams(x.isi).keys()] })) };
+  }
+  if (spUjiOn() || /^#asm-uji$/i.test(location.hash)) spUjiPasang();
+
   const TEMPLATES = {
     BP: {
       keluhan: "Batuk disertai rasa sesak",
@@ -4148,6 +4267,14 @@
     return s;
   }
 
+  // v3.192.1 (uji live 7 Des 2026): kolom napas GADAR berisi "34 spo2 93-94%" dulu menjadi "Napas: 34 spo2 93-94% x/menit".
+  // SpO2 yang ikut diketik dipisah apa adanya; isi lain tidak diubah (fungsi murni, diuji).
+  function soapNapasLine(napas) {
+    const m = String(napas).match(/^(\d{1,3})\s*(?:x\s*(?:\/\s*(?:menit|mnt|m))?)?[\s,;]*(?:spo2|sat(?:urasi)?|sp\.?o2)\s*[:=]?\s*(\d{2,3}(?:\s*-\s*\d{2,3})?)\s*%?\s*(.*)$/i);
+    if (m) return `Napas: ${m[1]} x/menit, SpO2 ${m[2]}%${m[3] ? " " + m[3] : ""}`;
+    return `Napas: ${/x\s*\//i.test(napas) ? napas : napas + " x/menit"}`;
+  }
+
   function soapPatientHeader(root) {
     /*
      * Assessment Gadar pada screenshot:
@@ -4859,7 +4986,7 @@
       `GCS: ${gcs || "-"}`,
       `TD: ${td} mmHg`,
       `Nadi: ${/x\s*\//i.test(nadi) ? nadi : nadi + " x/menit"}`,
-      `Napas: ${/x\s*\//i.test(napas) ? napas : napas + " x/menit"}`,
+      soapNapasLine(napas),
       `Suhu: ${suhu} °C`,
       `BB: ${bb} kg`,
       "",
@@ -5676,7 +5803,12 @@
   const SP_TX_STOPW = /\b(?:stop(?:kan)?|hentikan|dihentikan|aff|lepas|dilepas|cabut|dicabut|tidak dilanjutkan|dc|tunda|ditunda|tunda dulu)\b/i;
   const SP_TX_SWAPW = /\b(?:diganti|ganti(?:kan)?|switch|diubah)\b/i;
   // Baris pembuka advis / instruksi DPJP ("Advis dr. X SpA (14.20):", "ADVICE DR. X SP. A;", "RAWAT INAP DR. X SP.A :").
-  const SP_TX_HEADER = /^(?:advi[cs]e?|rawat inap\s+(?:dr|dokter)|instruksi\s+(?:dr|dokter)|acc\s+(?:dr|dokter))\b/i;
+  // v3.192.2 (uji live 7 Des 2026): "adv dr X Sp.Y :" = pembuka advis; dulu seluruh advis di bawahnya hilang dari P (16/136 pasien ranap).
+  const SP_TX_HEADER = /^(?:advi[cs]e?|advs?\.?\s*:?\s*(?:dari\s+)?(?:dr|dokter)|rawat inap\s+(?:dr|dokter)|instruksi\s+(?:dr|dokter)|acc\s+(?:dr|dokter))\b/i;
+  // v3.193.0 (keputusan dokter 7 Des 2026): "KONSUL dr X Sp.Y :" (diakhiri titik dua) di Rencana GADAR = pembuka advis. Tidak dipakai di
+  // CPPT bangsal: di sana baris sebelum pembuka advis dibuang, sedangkan "konsul dr X :" bisa hanya rencana.
+  const SP_TX_KONSUL_HEAD = /^konsul\s+(?:dr|dokter)\b.{0,60}:\s*$/i;
+  const spGadarAdvisHead = (l) => SP_TX_HEADER.test(l) || SP_TX_KONSUL_HEAD.test(l);
 
   function spTxKey(line) {
     let t = String(line || "").toLowerCase().replace(/^\s*(?:[-•*·>]+|\d+[.)])\s*/, "").trim();
@@ -5770,6 +5902,10 @@
     let igd = [];
     let start = null;
     const changes = [];
+    // v3.193.0 (uji live 7 Des 2026): "Ramipril stop" / "Bisorpolol ganti ..." yang tidak cocok dengan daftar (salah eja, nama merek) dulu
+    // diam-diam diabaikan -> obat lama tetap tertulis berjalan. Kini ditulis sebagai [cek ulang], tidak ditebak.
+    let cek = [];
+    const alat = /\b(?:kateter|dc|ngt|ogt|drain|infus|iv ?line|venflon|cpap|ventilator|ett|tampon|monitor|puasa|operasi|op|hecting|jahitan|verban|transfusi|restrain)\b/i;
     const nums = (t) => (String(t).match(/\d+(?:[.,]\d+)?/g) || []).join("|");
     const short = (t) => String(t).replace(/\s+/g, " ").trim().slice(0, 110);
     const isFluid = (t) => /^(?:infus|ivfd|inf\b|drip)|\b(?:rl|ringer|nacl|ns|d5|d10|kaen\w*|asering|futrolit|tutofusin|aminofluid)\b/i.test(t);
@@ -5817,6 +5953,7 @@
       if (ev.kind !== "igd" && !keepOthers && (next.size >= 3 || (discharge && next.size >= 1))) {
         const old = state;
         state = new Map();
+        cek = [];
         for (const [k, line] of next) { if (old.has(k)) state.set(k, old.get(k)); put(k, line); }
         for (const [k, line] of old) if (!next.has(k)) log.push(`stop ${short(line)}`);
       } else {
@@ -5826,10 +5963,11 @@
         if (o.op === "stop") {
           const keys = o.fluid ? [...state.keys()].filter((k) => isFluid(state.get(k))) : (o.key && state.has(o.key) ? [o.key] : []);
           if (keys.length) { log.push(short(o.raw)); keys.forEach((k) => state.delete(k)); }
+          else if (!o.fluid && String(o.key || "").length >= 4 && state.size && !alat.test(o.raw)) cek.push({ when: ev.when || "", text: short(o.raw) });
         } else if (o.op === "swap") {
           const k2 = spTxKey(o.line);
           if (state.has(o.key)) { log.push(`${short(state.get(o.key))} → ${short(o.line)}`); state.delete(o.key); }
-          else log.push(`+ ${short(o.line)}`);
+          else { log.push(`+ ${short(o.line)}`); if (state.size && !alat.test(o.raw)) cek.push({ when: ev.when || "", text: short(o.raw) }); }
           state.set(k2, o.line);
         }
       }
@@ -5837,7 +5975,7 @@
       else if (!igd.length && !start && !changes.length && state.size && log.every((x) => x.startsWith("+ "))) start = { when: ev.when || "", label: ev.label || "", items: [...state.values()] };
       else if (log.length) changes.push({ when: ev.when || "", label: ev.label || "", items: log });
     }
-    return { igd, start, changes, current: [...state.values()] };
+    return { igd, start, changes, current: [...state.values()], cek: cek.slice(-5) };
   }
 
   // "dr. X, Sp.PD" / "dr.SpOG" / "X, Sp. A" -> "Sp.PD" / "Sp.OG" / "Sp.A"; "" bila bukan spesialis.
@@ -5892,11 +6030,22 @@
     return t.length <= 40 && /\b(dbn|d\.b\.n\.?|dalam batas normal|dlm batas normal)\b/.test(t) && !/[+]|kecuali|namun|tetapi|tapi/.test(t);
   }
 
+  // v3.192.3 (uji live 7 Des 2026): SpO2 dari CPPT TERBARU yang menuliskannya sejak `from` (aturan sama dengan tanda vital lain,
+  // v3.143.0). Dulu hanya dari baris TD/nadi -> 37 dari 73 pasien kehilangan SpO2. rows urut terbaru dulu (fungsi murni, diuji).
+  function spSpo2Terbaru(rows, from) {
+    for (const r of rows || []) {
+      if ((r.time || 0) < from) continue;
+      const m = String(r.oText || "").match(/\b(?:spo2|saturasi|sat)\s*:?\s*(\d{2,3})\s*%?/i);
+      if (m && +m[1] >= 50 && +m[1] <= 100) return m[1];
+    }
+    return "";
+  }
+
   // Ringkasan advis spesialis lain: baris bermakna (bukan "terapi lanjut"/serah terima), maks ~350 huruf.
   function spAdvisSummary(text) {
     const lines = String(text || "").replace(/\r/g, "").replace(/\s*=>\s*yang (?:menyerahkan|menerima)[\s\S]*$/i, "").split("\n")
       .map((l) => l.replace(/^\s*(?:[-•*·>]+|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim())
-      .filter((l) => l.length > 2 && !/^(?:(?:terapi|th|obat|lain[- ]lain)\s+)?(?:lanjut|lnjut|lanjutkan)(?:\s+(?:terapi|sesuai\s+\w+|dpjp))*\.?$/i.test(l));
+      .filter((l) => l.length > 2 && !/^[a-z ]{1,20}:$/i.test(l) && !/^(?:(?:terapi|th|obat|lain[- ]lain)\s+)?(?:lanjut|lnjut|lanjutkan)(?:\s+(?:terapi|sesuai\s+\w+|dpjp))*\.?$/i.test(l));
     const t = lines.join("; ");
     return t.length > 350 ? t.slice(0, 350).replace(/\s+\S*$/, "") + " …" : t;
   }
@@ -5941,6 +6090,7 @@
     } else {
       L.push("Terapi yang berjalan saat ini: belum tertulis di instruksi dokter.");
     }
+    if ((tx.cek || []).length) L.push(...tx.cek.map((c) => `- [cek ulang] ${c.text}${c.when ? ` (${c.when})` : ""}`));
     // v3.58.4 (instruksi dokter): penunjuk "Advis spesialis lain (lihat gambar CPPT terlampir): - Sp.X (tgl)" dihapus dari
     // teks; advis spesialis lain cukup dari gambar CPPT di panel. Advis yang masih berisi teks (a.text) tetap ditulis.
     // v3.138.0: rencana DPJP yang bukan obat (CPPT DPJP terbaru).
@@ -6084,8 +6234,8 @@
       if (!now.kesadaran) now.kesadaran = spKesadaranText(tt);
       const ku = tt.match(/\b(?:ku|keadaan umum)\.?\s*:?\s*(baik|sedang|lemah|buruk|tampak sakit \w+|tampak (?:lemah|baik|sedang)|sakit \w+)/i);
       nowKu = now.keadaan_umum || (ku ? ku[1] : "");
-      const sp = tt.match(/\b(?:spo2|saturasi|sat)\s*:?\s*(\d{2,3})\s*%?/i);
-      if (sp && +sp[1] <= 100) now.spo2 = sp[1];
+      const sp = spSpo2Terbaru(rows, (vRow.time || 0) - 864e5);
+      if (sp) now.spo2 = sp;
     }
     // v3.142.0 (laporan dokter 14 Nov 2026: "kadang di SOAP tidak tertulis kesadaran"): CPPT dengan tanda vital terbaru sering
     // tidak menulis kesadaran -> diambil dari CPPT lain (dokter/perawat) terbaru yang menulisnya, maks 24 jam sebelumnya.
@@ -6152,7 +6302,7 @@
     if (gadar) {
       const segs = [{ head: "", lines: [] }];
       spCleanGadarText(g.rencana_tindakan).split("\n").forEach((l) => {
-        if (SP_TX_HEADER.test(l.trim())) segs.push({ head: l.trim(), lines: [] });
+        if (spGadarAdvisHead(l.trim())) segs.push({ head: l.trim(), lines: [] });
         else segs[segs.length - 1].lines.push(l);
       });
       segs.forEach((sg, i) => {
@@ -6238,7 +6388,10 @@
       const sections = [["S", r.sText], ["O", r.oText], ["A", r.diagnosis], ["P", r.pText], ["Instruksi", r.instruksi]];
       if (!sections.some(([, t]) => String(t || "").trim()) && !(r.obat || []).length) return;
       seenSp.add(sp);
-      advis.push({ sp, when: dm(r.time), text: "" });
+      // v3.193.0 (keputusan dokter 7 Des 2026): instruksi konsulen <= 48 jam ditulis juga sebagai teks (gambar tetap dilampirkan).
+      // Spesialis sejawat DPJP sudah masuk alur terapi; anestesi & rehab medik tidak ditulis.
+      const baru = !isAnes(r) && !/^Sp\.KFR/i.test(sp) && !sameSp(r) && Date.now() - (r.time || 0) <= 48 * 3600e3;
+      advis.push({ sp, when: dm(r.time), text: "", teks: baru ? spAdvisSummary(r.instruksi || r.pText) : "" });
       if (ctx.noShots) { notes.push(`${sp} (${dm(r.time)}): ${clip(one(r.instruksi || r.pText || r.oText), 400)}`); return; }
       try {
         shots.push({ caption: `📋 CPPT ${sp} ${r.timeText}`, fileName: `CPPT_${spSafeName(sp)}_${spSafeName(dm(r.time))}.png`,
@@ -6256,9 +6409,9 @@
       ttv: { rows: ttvRows, bb, ku: nowKu, staleWhen: vRow && Number.isFinite(vRow.time) && Date.now() - vRow.time > 864e5 ? dm(vRow.time) : "" },
       pemfis,
       dx,
-      tx: { start: tl.start, changes: tl.changes, current, currentTitle },
+      tx: { start: tl.start, changes: tl.changes, current, currentTitle, cek: tl.cek },
       rencana,
-      advis: advis.map((a) => ({ sp: a.sp, when: a.when, text: "" })), advisAttached: shots.length > 0
+      advis: advis.map((a) => ({ sp: a.sp, when: a.when, text: a.teks || "" })), advisAttached: shots.length > 0
     });
     return { text, shots, notes };
   }
@@ -6978,6 +7131,7 @@
   // v3.35.0: lebih tahan — tunggu tombol tab GADAR siap, klik ulang, bila perlu muat isi tab (content_gadar) sendiri;
   // pesan alert/confirm halaman dicatat dan ikut ditampilkan bila gagal.
   async function spReviewSave(base, r) {
+    if (spUjiOn()) throw new Error("MODE UJI: simpan lewat form halaman dilewati"); // v3.192.0: iframe = jendela lain, di luar pengaman
     const fr = document.createElement("iframe");
     // v3.36.0: iframe tidak lagi di luar layar (Chrome bisa menahan frame di luar layar di komputer lambat);
     // diletakkan di belakang halaman, transparan, tidak bisa diklik.
@@ -10166,6 +10320,7 @@
   }
 
   async function spWaOpenChat(phone, text, mode) {
+    if (spUjiOn()) { toast("MODE UJI: WhatsApp tidak dibuka."); return false; } // v3.192.0
     if (mode !== "app" && await spWaAskOpenTab(phone, text)) {
       toast("📲 Chat dibuka di tab WhatsApp Web yang sudah terbuka — pindah ke tab itu, periksa teks, lalu tekan Kirim.");
       return true;
@@ -18705,7 +18860,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.191.0</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.193.1</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
@@ -21989,7 +22144,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
   // opsi {potong: 900} -> jawaban berupa array potongan JSON ±900 huruf (gabungkan berurutan lalu JSON.parse).
   // =========================
   const SP_JC_VERSI = 1;
-  const SP_JC_AKSI = ["ping", "daftarPasienRanap", "daftarPasienIgd", "ambilDataPasien", "ringkasSemuaPasienRanap", "isiDraf", "ambilHasil", "status"];
+  const SP_JC_AKSI = ["ping", "daftarPasienRanap", "daftarPasienIgd", "ambilDataPasien", "ringkasSemuaPasienRanap", "isiDraf", "ambilHasil", "status", "modeUji"];
   const spJcJobs = new Map(); // kunci -> { aksi, mulai, selesai, status, progres, hasil }
 
   // GET saja (pembungkus spFetch). Jalur cepat tidak memanggil fungsi pengirim apa pun.
@@ -22085,7 +22240,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
   function spJcRencanaIgd(text) {
     const segs = [{ head: "", lines: [] }];
     spCleanGadarText(text).split("\n").forEach((l) => {
-      if (SP_TX_HEADER.test(l.trim())) segs.push({ head: l.trim(), lines: [] });
+      if (spGadarAdvisHead(l.trim())) segs.push({ head: l.trim(), lines: [] });
       else if (l.trim()) segs[segs.length - 1].lines.push(l.trim());
     });
     return { terapiIgd: segs[0].lines, advis: segs.slice(1).filter((s) => s.lines.length).map((s) => ({ judul: s.head, isi: s.lines })) };
@@ -22442,6 +22597,8 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
       const list = await spJcDaftarIgd(spSmartplusBase(), Math.max(1, Math.min(72, +data.jam || 24)));
       return { jumlah: list.length, pasien: list.map((p) => ({ noreg: p.noreg, noRm: p.norm, nama: p.nama, daftar: p.reg, dokter: p.dok, status: p.st })) };
     }
+    // v3.192.0: modeUji {} = nyalakan + daftar yang ditolak (nama kolom saja); {lengkap:true} = beserta isinya.
+    if (aksi === "modeUji") { spUjiPasang(); return spUjiStatus(!!data.lengkap); }
     if (aksi === "ambilDataPasien") return spJcAmbilDataPasien(data);
     if (aksi === "ringkasSemuaPasienRanap") return spJcRingkasSemuaRanap(data, job);
     if (aksi === "isiDraf") return spJcIsiDraf(data);
@@ -23764,6 +23921,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
   }
   // Satu jawaban Smartplus selesai: tampilkan pita bila error. data = isian yang dikirim (POST) untuk dicadangkan.
   function spSgCheck(method, url, status, text, data) {
+    if (spUjiOn()) return null; // v3.192.0: ditolak mode uji = bukan server error (jangan cadangkan isian)
     const reason = spServerErrorReason(text, status);
     if (!reason) return null;
     const post = /^post$/i.test(String(method || ""));
