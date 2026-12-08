@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.1
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.2
 // @namespace    smartplus-auto-asm-v221
-// @version      3.194.1
-// @description  v3.194.1 (uji tablet 8 Des 2026): zona waktu perangkat bukan WIB (Linux tablet memakai UTC) — order lab/radiologi otomatis tidak di-Save bila tanggal form bukan hari ini (WIB), label peringatan di kiri bawah, dan tanggal CPPT MULTIPLE VISIT selalu tanggal WIB. Saran 🎤 di Linux: ucapkan di aplikasi Android lalu tempel.
+// @version      3.194.2
+// @description  v3.194.2 (dokter 8 Des 2026): RESEP PULANG 📋 Tempel daftar obat — dosis mg yang tidak bisa dihitung ke jumlah tablet (mis. "HCT 1x12.5" dengan master HCT TABLET* tanpa kekuatan) ditulis sesuai instruksi ("12,5 mg"), jumlah = frekuensi × hari, ⚠ cek; apoteker yang menyesuaikan. Angka mg tidak pernah lagi dipakai sebagai jumlah tablet (dulu 12,5 tablet × 7 hari = 88).
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -75,8 +75,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.194.1";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.1");
+  window.__SP_AUTO_ASM_LOADED__ = "3.194.2";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.2");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -2864,6 +2864,8 @@
     const w = Math.floor(k), h = k - w > 0.25;
     return h ? (w ? `${w} 1/2` : "1/2") : String(w);
   }
+  // v3.194.2: dosis mg sebagai teks kolom dosis ("12,5 mg") bila jumlah tablet tidak bisa dihitung.
+  const spRpMgText = (t) => `${String(t.mg).replace(".", ",")} mg`;
   // Dosis (tablet) untuk obat master terpilih bila dosis baris ditulis dalam mg; null bila tidak bisa dihitung.
   function spRpDoseFor(t, name) {
     if (!t || !name) return null;
@@ -2984,6 +2986,14 @@
       return { status: "beda", pick: "", options, note: `${p.strength.length ? `kekuatan ${p.strength.join("/")} ` : ""}${p.form ? `sediaan ${p.form} ` : ""}tidak ada${have ? ` (tersedia: ${have})` : ""} — pilih sendiri` };
     }
     const extra = lineMg ? { targetMg: lineMg } : {};
+    // v3.194.2 (dokter 8 Des 2026: "jika meresepkan hct tablet, buat dosisnya sesuai instruksi saja, nanti apoteker yang
+    // menyesuaikan"): dosis mg ("HCT 1x12.5") tetapi kekuatan obat master tidak diketahui (mis. "HCT TABLET*") -> dosis
+    // ditulis "12,5 mg" sesuai instruksi, jumlah = frekuensi × hari, ⚠ cek. Angka mg TIDAK PERNAH jadi jumlah tablet.
+    if (!lineMg && target && !target.exactOnly && !spRpDoseFor(target, good[0].name)) {
+      const dosis = spRpMgText(target);
+      return { status: "cek", pick: good[0].name, options, targetMg: target, dosis,
+        note: `${note ? `${note} · ` : ""}kekuatan ${good[0].name} tidak diketahui — dosis ditulis ${dosis} sesuai instruksi (apoteker menyesuaikan) — cek` };
+    }
     const fromTable = good[0].stSrc === "tabel" && p.strength.length ? ` (${p.strength.join("/")} mg dari tabel kekuatan)` : "";
     if (oneProduct(good)) {
       return { status: note ? "cek" : "ok", pick: good[0].name, options, ...extra,
@@ -18277,7 +18287,8 @@
       // v3.170.0: dosis mg -> jumlah tablet sesuai kekuatan obat yang dipilih (dokter mengganti obat -> dihitung ulang).
       if (row.targetMg && !row.doseEdited) {
         const d = row.obat ? spRpDoseFor(row.targetMg, row.obat) : null;
-        row.dosis = d || row.dosisRaw;
+        // v3.194.2: kekuatan tidak diketahui -> dosis "12,5 mg" sesuai instruksi (angka mg tidak pernah jadi jumlah tablet).
+        row.dosis = d || (!row.targetMg.exactOnly && !row.targetMg.fromName ? spRpMgText(row.targetMg) : row.dosisRaw);
         row.doseInfo = d ? `${String(row.targetMg.mg).replace(".", ",")} mg = ${d} tab` : "";
       }
       if (!row.qtyGiven) row.jumlah = spRppQty(row);
@@ -18885,7 +18896,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.1</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.2</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
