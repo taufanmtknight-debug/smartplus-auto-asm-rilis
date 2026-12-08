@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.0
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.1
 // @namespace    smartplus-auto-asm-v221
-// @version      3.194.0
-// @description  v3.194.0 (dokter 7 Des 2026: AUTO ASM di Chromium tablet Linux): 🎤 dikte — bila layanan suara online gagal (Chromium Linux tanpa layanan suara Google) dipakai pengenalan suara di perangkat (paket Bahasa Indonesia diunduh sekali); saran cadangan sesuai sistem (bukan selalu Win + H). Film PACS yang pop-up-nya diblokir dibuka sebagai tab latar Violentmonkey. Salin jawaban 🧠 Tanya AI jalan di Smartplus http.
+// @version      3.194.1
+// @description  v3.194.1 (uji tablet 8 Des 2026): zona waktu perangkat bukan WIB (Linux tablet memakai UTC) — order lab/radiologi otomatis tidak di-Save bila tanggal form bukan hari ini (WIB), label peringatan di kiri bawah, dan tanggal CPPT MULTIPLE VISIT selalu tanggal WIB. Saran 🎤 di Linux: ucapkan di aplikasi Android lalu tempel.
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -75,8 +75,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.194.0";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.0");
+  window.__SP_AUTO_ASM_LOADED__ = "3.194.1";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.1");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -6494,8 +6494,7 @@
   const SP_CPPT_SAVE_FIELDS = ["keluhan_utama", "objective", "kesadaran", "keadaan_umum", "td", "gcs", "nadi", "suhu", "nafas", "reaksi_cahaya", "p_instruksi"];
 
   function spTodayIso() {
-    const n = new Date();
-    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+    return spWibIso(); // v3.194.1: tanggal WIB walau zona waktu perangkat salah
   }
 
   // Simpan satu CPPT dokter baru lewat form Smartplus (sama dengan tombol Simpan asli). values = isian SP_CPPT_SAVE_FIELDS.
@@ -6780,6 +6779,9 @@
     // Beri waktu form memproses checkbox sebelum Save.
     await recipeSleep(500);
 
+    const tglBeda = spTglOrderBeda(root); // v3.194.1
+    if (tglBeda) { toast(spTglOrderPesan("AUTO LAB", tglBeda)); return false; }
+
     // v3.58.1: Save Order Lab Smartplus = submit form biasa (halaman dimuat ulang) -> pemanggil bisa menitipkan langkah
     // lanjutan sebelum Save (lihat spAutoLabForTemplate).
     if (opts.beforeSave) { try { opts.beforeSave(); } catch (_) {} }
@@ -6907,6 +6909,8 @@
       toast(`AUTO LAB SEVERE: ${ordered} dipilih.${dxNote} ⚠️ Riwayat lab 1 minggu gagal dibaca — BELUM disimpan, cek lalu Save manual.`);
     } else if (fail.length) {
       toast(`AUTO LAB SEVERE sebagian. Cek manual: ${fail.join(", ")}.${skipNote}${dxNote} BELUM disimpan.`);
+    } else if (spTglOrderBeda(root)) { // v3.194.1
+      toast(spTglOrderPesan("AUTO LAB SEVERE", spTglOrderBeda(root)));
     } else {
       await recipeSleep(500);
       if (opts.beforeSave) { try { opts.beforeSave(); } catch (_) {} }
@@ -11456,6 +11460,8 @@
       toast(`${T}: form terisi, tombol Save tidak ditemukan. Simpan manual.${dxNote}`);
       return;
     }
+    const tglBeda = spTglOrderBeda(modal); // v3.194.1
+    if (tglBeda) { toast(spTglOrderPesan(T, tglBeda)); return; }
     if (opts.beforeSave) { try { opts.beforeSave(); } catch (_) {} }
     let unloading = false;
     const onHide = () => { unloading = true; };
@@ -18879,7 +18885,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.0</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.1</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
@@ -20355,7 +20361,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     const os = spOsKind(ua);
     if (os === "windows") return "pakai Win + H (dikte Windows)";
     if (os === "android" || os === "ios") return "ketuk 🎤 di keyboard HP";
-    if (os === "linux") return "pakai 🎤 di keyboard layar tablet bila ada, atau Google Chrome resmi untuk Linux";
+    if (os === "linux") return "ucapkan di aplikasi Android (🎤 keyboard, mis. di Catatan) lalu tempel di kotak ini";
     if (os === "mac") return "pakai Dikte macOS (tekan Fn dua kali)";
     return "pakai dikte bawaan keyboard/sistem";
   }
@@ -24051,6 +24057,33 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     }, 1500);
   }
 
+  // =========================
+  // v3.194.1 (uji tablet 8 Des 2026): zona waktu perangkat bukan WIB (Linux tablet = UTC) -> datepicker Smartplus mengisi
+  // tanggal order KEMARIN pada jam 00–07 WIB. Order otomatis tidak di-Save bila tanggal form bukan hari ini (WIB); label
+  // peringatan kecil tampil di kiri bawah (tidak bisa diklik, tidak menghalangi halaman).
+  // =========================
+  function spWibIso(now) { return new Date((now == null ? Date.now() : now) + 7 * 3600e3).toISOString().slice(0, 10); }
+  // "" = tanggal form cocok / tidak ada kolom tanggal; selain itu tanggal form yang salah (fungsi murni, diuji).
+  function spTglOrderBeda(root, now) {
+    const hari = spWibIso(now);
+    for (const el of root ? root.querySelectorAll('input[name="tgl_request"],input[name="tgl_proses"]') : []) {
+      const v = String(el.value || "").trim().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v !== hari) return v;
+    }
+    return "";
+  }
+  function spTglOrderPesan(judul, tgl) {
+    return `${judul} BELUM disimpan: tanggal di form ${tgl}, hari ini ${spWibIso()} (WIB). Zona waktu perangkat salah — ubah ke Asia/Jakarta, atau betulkan tanggalnya lalu Save manual.`;
+  }
+  function spZonaPasang() {
+    if (new Date().getTimezoneOffset() === -420 || document.getElementById("sp-zona-bar")) return;
+    const b = document.createElement("div");
+    b.id = "sp-zona-bar";
+    b.textContent = "⚠ Zona waktu perangkat bukan WIB — tanggal order bisa salah. Ubah ke Asia/Jakarta.";
+    b.style.cssText = "position:fixed;left:6px;bottom:40px;z-index:2147483000;pointer-events:none;padding:4px 8px;border-radius:6px;background:#b91c1c;color:#fff;font:700 12px Arial,sans-serif;max-width:70vw";
+    document.documentElement.appendChild(b);
+  }
+  if (window.top === window.self) spZonaPasang();
   async function spResumePendingResepPulang() {
     let p = null;
     try { p = JSON.parse(sessionStorage.getItem(SP_RP_PENDING_KEY) || "null"); } catch (_) { p = null; }
