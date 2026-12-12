@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.2
+// @name         Smartplus ASM GADAR - Chrome + Edge + Firefox Violentmonkey Compatible v3.194.5
 // @namespace    smartplus-auto-asm-v221
-// @version      3.194.2
-// @description  v3.194.2 (dokter 8 Des 2026): RESEP PULANG 📋 Tempel daftar obat — dosis mg yang tidak bisa dihitung ke jumlah tablet (mis. "HCT 1x12.5" dengan master HCT TABLET* tanpa kekuatan) ditulis sesuai instruksi ("12,5 mg"), jumlah = frekuensi × hari, ⚠ cek; apoteker yang menyesuaikan. Angka mg tidak pernah lagi dipakai sebagai jumlah tablet (dulu 12,5 tablet × 7 hari = 88).
+// @version      3.194.5
+// @description  v3.194.5 (evaluasi 12 Des 2026): nama pasien dari daftar IGD tidak lagi membawa No. RM / No. Reg di belakangnya (jalur cepat, identitas konsul, daftar pasien advis WA).
 
 // @author       dr. Muhamad Taufan Kurniawan
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -75,8 +75,8 @@
     console.warn("[AUTO ASM] script sudah berjalan di halaman ini (versi " + spLoadedVer + "); salinan kedua dihentikan.");
     return;
   }
-  window.__SP_AUTO_ASM_LOADED__ = "3.194.2";
-  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.2");
+  window.__SP_AUTO_ASM_LOADED__ = "3.194.5";
+  document.documentElement.setAttribute("data-sp-auto-asm", "3.194.5");
 
   // v3.46.0 (audit): semua permintaan ke Smartplus diberi batas waktu. Dulu fetch tanpa batas -> bila server lambat/
   // tidak menjawab, fitur macet selamanya dan penanda "sedang berjalan" tidak pernah lepas sampai halaman dimuat ulang.
@@ -286,7 +286,9 @@
   function spUjiBoleh(method, url) {
     const path = String(url || "").replace(/^https?:\/\/[^/]+/i, "").split(/[?#]/)[0];
     if (/^(GET|HEAD)$/i.test(String(method || "GET"))) return !/(?:^|[\/_])(?:act|simpan|save|insert|update|delete|hapus|batal)(?:[\/_]|$)/i.test(path);
-    return /\/soap_eresep\/check\w*$/i.test(path) || /\/soap_igd\/pasien_igd_list\/?$/i.test(path);
+    // v3.194.3: tborderop = tabel order operasi yang dimuat form CPPT ranap (hanya baca). Ditolak -> Smartplus menimpa halaman
+    // dengan "0 error" dan RESEP PULANG / CPPT ranap tidak bisa diuji (uji live 12 Des 2026).
+    return /\/soap_eresep\/check\w*$/i.test(path) || /\/soap_igd\/pasien_igd_list\/?$/i.test(path) || /\/op_order2?\/op_order\/tborderop\/?$/i.test(path);
   }
   // Daftar yang ditolak: hanya di memori tab ini (tidak disimpan, tidak dikirim).
   function spUjiCatat(o) {
@@ -5773,7 +5775,8 @@
   //      yang berjalan saat ini (bukan "terapi lanjut", bukan daftar resep) + advis spesialis lain.
   // Nama penulis CPPT (dokter/nakes) tidak ditulis. Penunjang tidak ditulis di teks (cukup gambar AUTO SCREENSHOT).
   // =========================
-  const SP_BHP_RE = /spuit|syringe|infus(ion)? set|blood set|abocath|iv ?cath|vasofix|wing needle|\bneedle|\bkas+a\b|gauze|plester|hypafix|tegaderm|handsc|sarung tangan|glove|masker|kanul|canul|cannula|spalk|splint|bidai|gown|disposable|surgical|three ?way|stopcock|urine ?bag|kateter|catheter|\bngt\b|feeding tube|alcohol swab|alkohol swab|\bswab\b|kapas|elektroda|electrode|underpad|pampers|diapers|extension tube|micropore|leukoplast|perban|verband|bandage|gelang|plastik|pastik|kantong|\bpot\b|dermafix|opsite|iv\s*dressing|transparent dressing/i;
+  // v3.194.4 (evaluasi 12 Des 2026): "PISAU CUKUR", "BLOODSET WIN*", "AQUABIDEST INJ" (pelarut) ikut tertulis sebagai obat berjalan.
+  const SP_BHP_RE = /spuit|syringe|infus(ion)? set|blood ?set|pisau cukur|razor|aqua ?bides|aqua pro inj|abocath|iv ?cath|vasofix|wing needle|\bneedle|\bkas+a\b|gauze|plester|hypafix|tegaderm|handsc|sarung tangan|glove|masker|kanul|canul|cannula|spalk|splint|bidai|gown|disposable|surgical|three ?way|stopcock|urine ?bag|kateter|catheter|\bngt\b|feeding tube|alcohol swab|alkohol swab|\bswab\b|kapas|elektroda|electrode|underpad|pampers|diapers|extension tube|micropore|leukoplast|perban|verband|bandage|gelang|plastik|pastik|kantong|\bpot\b|dermafix|opsite|iv\s*dressing|transparent dressing/i;
   // v3.187.0 (uji 50 pasien 28 Nov 2026): BHP di atas juga plester infus (Dermafix/Opsite) — dulu ikut tertulis sebagai
   // "obat yang berjalan" bila daftar diambil dari e-resep. NS 100 ml tetap obat (uji v3.50).
 
@@ -9445,6 +9448,10 @@
   // Daftar = pasien IGD 48 jam terakhir dari daftar pasien IGD (semua dokter), dicari langsung saat mengetik.
   // Dimuat 6 halaman sekaligus; onProgress(daftarSementara) dipanggil tiap gelombang supaya hasil cari langsung muncul.
   // v3.115.0: hours = rentang jam (bawaan 48; CEK ADVIS DAPAT KAMAR memakai 18 sejak v3.144.0; v3.127.0: 12, dulu 24).
+  // v3.194.5 (evaluasi 12 Des 2026): sel Pasien daftar IGD = "NAMA <No.RM> / <No.Reg>"; nama dipakai tanpa nomor (fungsi murni, diuji).
+  function spIgdNamaBersih(t) {
+    return String(t || "").replace(/\s*\d{6,}\s*\/\s*[0-9A-Z]{6,}\s*$/i, "").trim();
+  }
   async function spAdvisLoadPatients(base, onProgress, hours = 48) {
     const win = hours * 3600000;
     const seen = new Map();
@@ -9456,7 +9463,7 @@
       return [...t.rows].slice(1).map((r) => {
         const c = [...r.cells].map((x) => x.textContent.replace(/\s+/g, " ").trim());
         const m = (r.querySelector('a[href*="pasien_detail"]')?.getAttribute("href") || "").match(/pasien_detail\/([^/]+)\/([^/]+)/);
-        return m ? { noreg: m[1], norm: m[2], nama: c[1] || "", reg: c[3] || "", ts: spReviewTs(c[3]), dok: c[5] || "", st: c[8] || "" } : null;
+        return m ? { noreg: m[1], norm: m[2], nama: spIgdNamaBersih(c[1]), reg: c[3] || "", ts: spReviewTs(c[3]), dok: c[5] || "", st: c[8] || "" } : null;
       }).filter(Boolean);
     };
     for (let off = 0; off <= 1200; off += 90) {
@@ -18896,7 +18903,7 @@ Cefixime 200 mg No. X S 2 dd I pc">${spMvEsc(st.text)}</textarea>
     function renderMain() {
       menu.classList.remove("sp-package-modal", "sp-kombi");
       menu.innerHTML = `
-        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.2</span></div>
+        <div class="sp-title sp-title-main">SMARTPLUS AUTO ASM <span class="sp-ver">v3.194.5</span></div>
         <!-- v3.63.0 (instruksi dokter 11 Okt 2026): urutan menu utama ASGADAR -> AUTO PENUNJANG -> KOMBINASI RESEP
              -> AUTO IGD (PAKET KONSUL IGD, ADVIS SPESIALIS, REVIEW GADAR 24 JAM) -> RAWAT INAP. -->
 
